@@ -104,7 +104,7 @@ python -B build.py --platform windows --arch arm64
 
 在 Mac 上交叉打包 Windows 版时，将命令开头的 `python` 换成 `python3`。两个平台都可以用 `--arch all` 一次生成该平台的两个安装包。
 
-推送到 `main` 前，在 [config/release-notes.md](config/release-notes.md) 写好本次更新内容。四个安装包构建和测试成功后，GitHub Actions 会自动发布新版本。发布页与客户端弹窗共用这份说明。详见[构建与发布指南](build_tools/README.md)。
+推送到 `main` 前，在 [config/release-notes.md](config/release-notes.md) 写好本次更新内容。四个安装包构建完成并通过检查后，GitHub Actions 会自动发布新版本。发布页与客户端弹窗共用这份说明。详见[构建与发布指南](build_tools/README.md)。
 
 ## 许可证
 
