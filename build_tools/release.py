@@ -1,6 +1,5 @@
 """Prepare a CI checkout or publish the complete set of versioned installers."""
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -34,17 +33,12 @@ def assets(release):
     names += [prefix + f'Windows-{arch}-Setup.exe' for arch in ('ARM64', 'x64')]
     names.append('example.json')
     paths = [DIST / name for name in names]
-    sums = DIST / (prefix + 'SHA256SUMS.txt')
-    lines = []
     for path in paths:
         if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
             raise SystemExit(f'发布文件缺失或无效：{path.name}')
-        data = path.read_bytes()
-        if path.name == 'example.json' and data != public_example():
+        if path.name == 'example.json' and path.read_bytes() != public_example():
             raise SystemExit('发布的 example.json 必须与公开模板一致。')
-        lines.append(f'{hashlib.sha256(data).hexdigest()}  {path.name}\n')
-    sums.write_text(''.join(lines), encoding='ascii')
-    return paths + [sums]
+    return paths
 
 
 def publish(release, notes):
