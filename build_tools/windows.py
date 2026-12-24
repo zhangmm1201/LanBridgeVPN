@@ -165,7 +165,8 @@ def publish_target(target_name, release, makensis, go):
             switch+'DVERSION='+release.version,
             switch+'DBUILD='+str(release.build_number),
             switch+'DARCH='+target_name,
-            switch+'DPAYLOAD='+str(folder),
+            switch+'DPREPARE_EXE='+str(folder / 'LanBridgeService.exe'),
+            switch+'DPAYLOAD_FILES='+str(folder / '*'),
             switch+'DOUTPUT='+str(dest),
             'Setup.nsi', cwd=WINDOWS,
         )

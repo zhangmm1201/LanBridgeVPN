@@ -87,7 +87,7 @@ Function .onInit
     Abort
   ${EndIf}
   InitPluginsDir
-  File /oname=$PLUGINSDIR\Prepare.exe "${PAYLOAD}/LanBridgeService.exe"
+  File /oname=$PLUGINSDIR\Prepare.exe "${PREPARE_EXE}"
 FunctionEnd
 Function un.onInit
   !insertmacro Prepare
@@ -145,7 +145,7 @@ Section "岚桥 VPN"
   RMDir /r "$INSTDIR\candidate"
   ClearErrors
   SetOutPath "$INSTDIR\candidate"
-  File /r "${PAYLOAD}/*"
+  File /r "${PAYLOAD_FILES}"
   IfErrors failed
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\candidate\Uninstall.exe"
