@@ -22,7 +22,7 @@ def source_files(*, windows):
     # Explicit names for resources, documents, scripts and all JSON. Only collect
     # source extensions within their own trees, not arbitrary workstation files.
     files = {
-        '': '.gitignore README.md SECURITY.md LICENSE THIRD_PARTY_LICENSES.txt build.py',
+        '': '.gitignore README.md LICENSE THIRD_PARTY_LICENSES.txt build.py',
         'config': 'release.json toolchain.json example.json',
         'build_tools': '__init__.py project.py compiler.py bundle.py source.py macos.py dmg.py build.command README.md',
         'assets': 'LanBridge.icns Dawn.png Dusk.png QuickStart.png Installer.tiff InstallerLayout.bin art.py',

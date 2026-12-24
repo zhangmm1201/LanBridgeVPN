@@ -101,7 +101,7 @@ python -B build.py --platform windows --arch arm64
 
 在 Mac 上交叉打包 Windows 版时，将命令开头的 `python` 换成 `python3`。两个平台都可以用 `--arch all` 一次生成该平台的两个安装包。
 
-测试和发布细节见[构建与发布指南](build_tools/README.md)和[安全与隐私说明](SECURITY.md)。
+测试和发布细节见[构建与发布指南](build_tools/README.md)。
 
 ## 许可证
 
