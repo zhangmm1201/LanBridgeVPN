@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import replace
 
 from .project import CONFIG, DIST, Release
+from .source import public_example
 
 
 def numbered(base, run):
@@ -31,14 +32,17 @@ def assets(release):
     prefix = f'LanBridgeVPN-{release.version}-'
     names = [release.image_name(arch) for arch in ('arm64', 'x86_64')]
     names += [prefix + f'Windows-{arch}-Setup.exe' for arch in ('ARM64', 'x64')]
-    names += [prefix + 'Source.zip', 'example.json']
+    names.append('example.json')
     paths = [DIST / name for name in names]
     sums = DIST / (prefix + 'SHA256SUMS.txt')
     lines = []
     for path in paths:
         if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
             raise SystemExit(f'发布文件缺失或无效：{path.name}')
-        lines.append(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n')
+        data = path.read_bytes()
+        if path.name == 'example.json' and data != public_example():
+            raise SystemExit('发布的 example.json 必须与公开模板一致。')
+        lines.append(f'{hashlib.sha256(data).hexdigest()}  {path.name}\n')
     sums.write_text(''.join(lines), encoding='ascii')
     return paths + [sums]
 

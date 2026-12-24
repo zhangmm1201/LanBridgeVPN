@@ -79,10 +79,9 @@ jobs:
           pattern: installer-*
           merge-multiple: true
           path: dist
-      - name: Package reviewed sources and template
+      - name: Prepare release version and public template
         run: |
           python3 -B -m build_tools.release prepare
-          python3 -B build.py --source-only
           cp config/example.json dist/
       - name: Publish release
         env:
