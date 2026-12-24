@@ -1,0 +1,9 @@
+{
+  "format":"LanBridgeVPN", "version":3,
+  "profiles":[{
+    "name":"测试配置", "host":"vpn.example.org", "port":"443", "hub":"Lab", "user":"test",
+    "pin":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "gateway":"172.23.8.1", "dns":"172.23.8.2, 172.23.8.3",
+    "insideNetworks":"10.88.0.0/16,192.168.5.0/24", "insideDomains":"corp.example，lab.example"
+  }]
+}

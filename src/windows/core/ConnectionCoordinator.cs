@@ -1,0 +1,98 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace LanBridge;
+
+internal sealed record Link(string Device, string Address, string Gateway, string Dns);
+internal enum Phase { Idle, Checking, Connecting, Online, Reconnecting, Stopping }
+
+internal interface ITunnel
+{
+    Task<string?> CheckCertificate(Profile profile, CancellationToken token);
+    Task Run(Profile profile, string password, Action<Link> connected, Action reconnecting, CancellationToken token);
+}
+
+internal interface IConnectionView
+{
+    bool ConfirmCertificate(Profile profile, string pin);
+    (Entry Item, string Password)? PromptPassword(Entry item);
+    void UpdateConnection(Phase phase, string message, bool error = false);
+}
+
+// One user action owns one cancellation token. The helper may send several
+// CONNECTED events, but a first-use pin or password is committed only once.
+internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view,
+    Func<Entry,string?> readPassword, Action<Entry,string> commit)
+{
+    CancellationTokenSource? active;
+    public Phase State { get; private set; }
+    public bool Busy => active != null;
+
+    void Report(Phase state, string message, bool error = false)
+    {
+        State = state;
+        view.UpdateConnection(state, message, error);
+    }
+
+    public void Stop()
+    {
+        if (active == null || active.IsCancellationRequested) return;
+        Report(Phase.Stopping, "正在恢复本地网络设置…");
+        active.Cancel();
+    }
+
+    public async Task Connect(Entry original, string password)
+    {
+        if (Busy) return;
+        using var cancel = active = new CancellationTokenSource();
+        var token = cancel.Token;
+        string result = "已取消连接。";
+        bool failed = false;
+        try
+        {
+            Report(Phase.Checking, "正在检查服务器证书…");
+            var current = original;
+            string? pin = await tunnel.CheckCertificate(original.Profile, token);
+            token.ThrowIfCancellationRequested();
+            if (pin != null)
+            {
+                if (!view.ConfirmCertificate(original.Profile, pin)) return;
+                current = original with { Profile = (original.Profile with { Pin = pin }).Checked() };
+            }
+            token.ThrowIfCancellationRequested();
+            if (password == "") password = readPassword(original) ?? "";
+            bool prompted = password == "";
+            if (prompted)
+            {
+                if (view.PromptPassword(current) is not { } input) return;
+                (current, password) = input;
+            }
+            token.ThrowIfCancellationRequested();
+            Report(Phase.Connecting, "正在登录并配置内网…");
+            bool pending = original != current || (prompted && current.Remember);
+            string toSave = pending && current.Remember ? password : "";
+            var running = tunnel.Run(current.Profile, password, link => {
+                if (token.IsCancellationRequested) return;
+                Report(Phase.Online, $"{current.Profile.Title}  ·  内网地址 {link.Address}\n公网流量继续使用本地网络。");
+                if (!pending) return;
+                pending = false;
+                try { commit(current, toSave); }
+                catch (Exception ex) { Report(Phase.Online, "已连接，但未能保存配置：" + ex.Message, true); }
+                finally { toSave = ""; }
+            }, () => {
+                if (!token.IsCancellationRequested) Report(Phase.Reconnecting, "网络中断，正在尝试恢复内网连接…");
+            }, token);
+            password = "";
+            await running;
+            result = "VPN 已断开。";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { result = "已停止连接。"; }
+        catch (Exception ex) { result = ex.Message; failed = true; }
+        finally
+        {
+            active = null;
+            Report(Phase.Idle, result, failed);
+        }
+    }
+}

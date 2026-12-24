@@ -1,0 +1,18 @@
+{
+  "format": "LanBridgeVPN",
+  "version": 3,
+  "profiles": [
+    {
+      "name": "办公室",
+      "host": "vpn.example.com",
+      "port": "992",
+      "hub": "Office",
+      "user": "your_username",
+      "pin": "",
+      "gateway": "",
+      "dns": "",
+      "insideNetworks": "",
+      "insideDomains": ""
+    }
+  ]
+}

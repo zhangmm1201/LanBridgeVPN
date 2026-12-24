@@ -1,0 +1,106 @@
+# 岚桥 VPN · 构建与发布
+
+[返回使用指南](../README.md)
+
+以下命令均在项目根目录执行。`build.py` 是两个平台的统一入口，省略 `--platform` 时默认选择本机平台。中间文件在 `.build/`，独立安装包在 `dist/`，两个目录均由 Git 忽略。完整项目含 `src/windows/` 和 `src/shared/`；从 Mac 应用提取的随包源码只含构建 Mac 版所需的部分。
+
+## 发版配置
+
+改版本只需编辑 `config/release.json`。`version` 是对外显示的版本号（字符串），用于「关于」和 DMG 文件名；`buildNumber` 是正整数，每次发布时递增。`minimumMacOS` 是最低支持版本，只有更改系统兼容范围才调整，Swift、Go 和应用元数据共用这一项。
+
+当前使用 `0.x.y` 版本号，正式版定为 `1.0.0`，后续发版暂不超过 `1.0.0`。例如，发布 `0.9.2` 时，`version` 是 `"0.9.2"`，`buildNumber` 是 `19`。`config/example.json` 是公开模板，打包时只在 `dist/example.json` 不存在时复制一份。请把个人配置保存在源码目录之外。
+
+## 公开源码
+
+在完整源码目录运行 `python3 -B build.py --source-only`，生成 `dist/LanBridgeVPN-<版本号>-Source.zip`。此命令只需要 Python，不会构建或安装客户端。发布前请解压复核源码、示例数据、截图和许可证。不要上传整个 `dist/`，其中的 `example.json` 可能是个人副本。
+
+`build_tools/source.py` 统一控制源码包与安装包内的 `Source.zip`。新增资源或构建文件时，请检查清单。公开模板与审核过的内容不一致时会停止打包；有意更新模板时，请先确认只含示例信息，再更新 `EXAMPLE_SHA256`（按 LF 换行计算）。更新 Go 依赖时，请同步更新 `THIRD_PARTY_LICENSES.txt` 内的版本和许可原文。
+
+## macOS 打包
+
+1. 在 Mac 上准备 Xcode 或安装带有 Swift 编译器和 macOS SDK 的 Command Line Tools：`xcode-select --install`。本项目使用 Python 3.9 及以上版本，构建本身只用 Python 标准库。
+2. 双击 `build_tools/build.command`，或在此目录打开终端，运行 `python3 build.py --arch all`，分别构建两个包。只需要一个架构时，按下表选择。
+3. 在终端运行 `open dist` 查看已生成的 DMG。重复构建会更新同名 DMG，不会替换已安装的应用。默认检查 ARM 包，Intel 只打包，不挂载、不验证。
+
+| 目标 | 命令 |
+| --- | --- |
+| Apple 芯片 | `python3 build.py --arch arm64` |
+| Intel 处理器 | `python3 build.py --arch x86_64` |
+
+Go 第三方包已放在 `src/shared/network/vendor`，不需要下载模块。构建脚本优先使用已有的 Go 1.26.5 或更高版本；也可设置 `LANBRIDGE_GO` 为 go 可执行文件的绝对路径。没有合适的编译器时，脚本按本机架构下载 `config/toolchain.json` 指定的 Go 版本，校验 SHA-256 后解压到 `.build/`，不修改系统安装。已有合适的 Go 和 Apple 工具链时可离线构建。构建缓存可删除。
+
+### macOS 验证
+
+ARM 包默认执行镜像检查。Intel 包仅在明确加上 `--test` 时执行检查和测试。若只需测试 ARM，请用 `--arch arm64 --test`，因为 `--arch all --test` 会测试两种架构。
+
+镜像检查会校验 DMG、只读挂载，检查「应用程序」快捷方式及安装窗口资源。脚本将应用复制到临时目录，卸载镜像后检查签名、内附源码、执行权限以及主程序和网络助手的架构。
+
+可加 `--test` 运行网络、配置、钥匙串和菜单测试。Apple 芯片的 Mac 如已安装 Rosetta，可运行 Intel 测试。无法执行目标架构时脚本只做静态检查并明确提示。登录使用模拟服务和独立的临时钥匙串条目；不接入实际 VPN。菜单测试会短暂显示测试窗口。应用使用本机临时签名，未使用 Developer ID 或 Apple 公证。
+
+```sh
+python3 build.py --arch arm64 --test
+python3 build.py --arch x86_64 --test
+```
+
+## Windows 打包
+
+当前 Windows 测试包由 Mac 交叉编译，尚未完成 Windows 实机验收。安装包与自研程序未做 Authenticode 签名，Wintun 使用官方签名版本。x64 和 ARM64 是两个独立安装包，ARM64 包中的客户端、服务、.NET 原生运行时和 Wintun 均为 ARM64；NSIS 安装器外壳本身是 x86，会由 Windows 兼容层启动。
+
+在 Windows 11 上双击 `build_tools/build.bat` 会分别生成两个安装包，完成后打开 `dist/`。也可以在 Mac 上交叉编译。构建依赖：Python 3.9+、Go 1.26.5 或更高版本、.NET 10 SDK 和 NSIS 3（Unicode）。在源码根目录运行：
+
+```powershell
+python -B build.py --platform windows --arch x64 --test
+python -B build.py --platform windows --arch arm64
+```
+
+省略 `--arch` 时只生成 x64 包。`--arch all` 在 `dist/` 分别生成 `Windows-x64-Setup.exe` 和 `Windows-ARM64-Setup.exe` 结尾的安装包。`--test` 在打包前运行一次宿主机测试；`--test-only` 只运行测试。打包时检查客户端、服务、驱动和 .NET 原生组件的架构，不安装或启动服务。
+
+Mac 上用 `python3 -B build.py --platform windows --arch arm64` 单独打 ARM64 包。脚本复用 Mac 的 Go 工具链；若 `PATH` 中没有 `dotnet` 或 `makensis`，会查找 `.build/dotnet-sdk/` 和 `.build/makensis/<版本>/`。测试模式额外用 Swift 和 Mac 助手做双向配置校验。
+
+首次构建需允许 NuGet 下载对应的 Windows 运行时，并从 Wintun 官网获取 0.14.1，校验 SHA-256 后封装匹配架构的 DLL 和许可证。也可预置 `.build/windows/wintun-0.14.1.zip`。两个架构的 .NET 中间文件分别放在 `.build/windows/x64/` 与 `.build/windows/arm64/`。Go 模块从 `src/shared/network/vendor` 离线构建。版本号和构建号共用 `config/release.json`。
+
+### Windows 实机验收
+
+1. 在 Windows 11 x64 和 ARM64 上分别测试默认目录和自定义目录（包含中文、空格）。保留启动勾选，点击「完成」后确认主窗口自动打开。先不连接，在源码根目录以当前桌面用户的 64 位 PowerShell 运行下面的检查，路径换成实际安装位置。脚本会检查安装包架构、两个快捷方式、主窗口、服务及卸载入口。交互检查时由你在客户端连接和断开；可把示例 URL 替换为两个获授权的实际内网站点，也可省略两个 URL 参数。脚本不读取密码或修改网络。
+
+```powershell
+.\src\windows\tests\Check-Installation.ps1 -ExpectedArchitecture arm64 -ExpectedInstallLocation 'D:\办公 软件\LanBridgeVPN' -ExpectLaunched
+.\src\windows\tests\Check-Installation.ps1 -Interactive -InternalUrl 'https://git.corp.example/' -SecondUrl 'https://portal.corp.example/'
+```
+
+2. 验证新增、复制不允许空密码，编辑可保留原密码，切换账号或服务器后不能复用原密码。测试 Mac 双向导入、托盘、系统深浅模式、首次自签名确认、错误密码和指纹不匹配。
+3. 连接后验证两个站点和实际 Git 拉取，同时确认公网网页和微信收发正常。断开后检查临时网卡和专属 NRPT 规则消失，原默认路由及本机 DNS 未变化。再检查已有策略冲突、网络切换、睡眠唤醒、退出、服务重启、升级及卸载。
+4. 从旧测试包覆盖安装（包括版本号高于新包的情况），检查默认位置、改选目录、原配置、重新运行安装包及取消勾选启动。确认重装后只有一套服务和入口，两个快捷方式都能启动新版本，卸载后两个快捷方式和服务都已删除。
+5. 发行前用组织的代码签名证书签署客户端、网络服务及最终安装程序，并在干净的 Windows 11 系统上复测。
+
+## 连接和配置的职责
+
+用户可以保存多个配置，同一时间只运行一条隧道。Mac 和 Windows 各自保管配置、密码和交互状态；Go 助手不保存账号。修改网络策略时集中改 `src/shared/network/internal/`，并在两端运行同一批导入样例。
+
+| 变更 | 修改位置 | 验证方法 |
+| --- | --- | --- |
+| 请求字段和校验 | `config/config.go`，`src/shared/README.md` | `config` 测试、`src/shared/interop/validation.json` 和双向导入测试 |
+| 初次连接、重连、取消 | `engine/engine.go` 和 `engine/session.go` | `engine` 模拟时钟测试；Mac 的 `Profiles` 与 Windows 的 `ConnectionTests` |
+| DHCP 和网关 | `engine/nic.go` | `engine/network_test.go` |
+| 允许哪些网段、DNS 走隧道 | `nic/split_plan.go` | `nic` 路由边界、冲突、回滚测试 |
+| 实际配置系统网卡和 DNS | `nic/netcfg_darwin.go`、`nic/netcfg_windows.go` 和 `nic/dns_windows.go` | Mac 模拟命令回滚、双端实机连接及断开 |
+
+初次连接不循环重试。掉线后先结束旧会话并撤销网络设置，再以 1、2、4、8 秒（上限）间隔重试。每次中断共用 75 秒的恢复窗口。用户主动停止、服务器拒绝、证书不符、配置错误或清理失败时停止重试。只有新网络设置完成，才会重新报告已连接。
+
+## 源码目录
+
+| 目录 | 职责 |
+| --- | --- |
+| `src/macos/app/` | Swift 入口、窗口、菜单栏、配置、钥匙串和连接状态 |
+| `src/windows/app/` | WPF 界面、托盘、凭据管理和服务通信 |
+| `src/windows/core/` | 配置校验、导入导出和连接流程 |
+| `src/shared/network/` | 独立 Go 模块，包含 `go.mod`、离线依赖 `vendor/`、助手入口 `cmd/lanbridge/` 和网络实现 `internal/` |
+| `src/shared/interop/` | Swift 与 C# 共用的导入样例、校验数据和互操作测试入口 |
+| `src/macos/tests/`、`src/windows/tests/` | 各自的客户端测试、模拟助手和 Windows 安装检查脚本 |
+| `assets/` | 客户端图标、日夜插图、快速入门截图和 DMG 布局资源 |
+| `config/` | 版本信息、Go 工具链下载清单和公开配置模板 |
+| `build_tools/` | `project.py` 集中定义路径与版本，`macos.py`、`windows.py` 负责各平台打包，`bundle.py` 负责源码归档与模板分发 |
+
+跨端数据格式见[共享模块说明](../src/shared/README.md)。Go 模块的原始许可和声明在 `src/shared/network/LICENSE` 与 `src/shared/network/NOTICE`，第三方许可合集见 [THIRD_PARTY_LICENSES.txt](../THIRD_PARTY_LICENSES.txt)。
+
+Windows 的用户配置在 `%LOCALAPPDATA%\LanBridgeVPN\profiles.json`，服务名为 `LanBridgeVPN`，程序位于安装目录的 `app` 子目录。安装器和服务共用 64 位系统卸载项中的 `InstallLocation`。双方校验身份，控制管道关闭后撤销连接。

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- x64 remains the compatibility default; build.py passes win-arm64 explicitly for ARM64. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>LanBridge.ico</ApplicationIcon>
+    <Product>岚桥 VPN</Product>
+    <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../core/*.cs" />
+    <Resource Include="../../../assets/Dawn.png" Link="Dawn.png" />
+    <Resource Include="../../../assets/Dusk.png" Link="Dusk.png" />
+    <Resource Include="LanBridge.ico" />
+  </ItemGroup>
+</Project>

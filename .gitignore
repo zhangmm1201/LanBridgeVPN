@@ -1,0 +1,48 @@
+# Build cache and local distribution files
+/.build/
+/dist/
+__pycache__/
+*.pyc
+
+# Visual Studio, .NET and Xcode
+.vs/
+*.suo
+*.user
+/src/windows/**/bin/
+/src/windows/**/obj/
+/src/windows/**/TestResults/
+xcuserdata/
+*.xcuserstate
+
+# Local machine files
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+*.log
+*.bak
+*.tmp
+*~
+
+# Local profile exports and machine-specific configuration
+/*.json
+/config/*.json
+!/config/example.json
+!/config/release.json
+!/config/toolchain.json
+profiles.json
+*.local.json
+/private/
+/local/
+
+# Signing material and local credentials
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+*.snk
