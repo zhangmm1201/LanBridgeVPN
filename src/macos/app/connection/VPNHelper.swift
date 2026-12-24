@@ -21,6 +21,16 @@ struct VPNHelper {
         try run("fingerprint", Data((target + "\n").utf8))
     }
 
+    struct Update: Decodable {
+        let version, notes, download: String
+    }
+
+    func checkUpdate(current: String) throws -> Update {
+        let (ok, text) = try run("check-update", Data((current + "\n").utf8))
+        guard ok else { throw URLError(.cannotLoadFromNetwork) }
+        return try JSONDecoder().decode(Update.self, from: Data(text.utf8))
+    }
+
     func checkCertificate(_ target: String, process: Process) -> CertificateCheck {
         do {
             let (ok, response) = try run("check-cert", Data((target + "\n").utf8), process: process)

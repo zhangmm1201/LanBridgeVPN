@@ -29,6 +29,7 @@ public partial class MainWindow : Window, IConnectionView
         tray.DoubleClick += (_, _) => Reveal();
         Closing += OnClose;
         Refresh(null);
+        StartUpdates();
     }
     public void Reveal() { Show(); WindowState = WindowState.Normal; Activate(); }
     void OnClose(object? sender, CancelEventArgs e)
@@ -74,7 +75,9 @@ public partial class MainWindow : Window, IConnectionView
             });
         }
         else menu.Items.Add(online ? "断开连接" : "取消连接", null, (_, _) => Stop());
-        menu.Items.Add(new Forms.ToolStripSeparator()); menu.Items.Add("退出", null, (_, _) => Exit());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("检查更新…", null, (_, _) => CheckUpdates(true));
+        menu.Items.Add("退出", null, (_, _) => Exit());
         var previous = tray.ContextMenuStrip; tray.ContextMenuStrip = menu;
         if (previous != null) Dispatcher.BeginInvoke(previous.Dispose);
     }
@@ -173,5 +176,6 @@ public partial class MainWindow : Window, IConnectionView
         });
         if (error && !exiting) Reveal();
         Message(message, error);
+        if (phase is Phase.Idle or Phase.Online) Dispatcher.BeginInvoke(PresentUpdate);
     }
 }

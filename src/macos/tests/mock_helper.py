@@ -1,5 +1,9 @@
 #!/usr/bin/python3
 import sys,os,json
+if sys.argv[1]=='check-update':
+ if sys.stdin.readline().strip()!='0.9.9': sys.exit(1)
+ print(json.dumps(dict(version='0.9.10',notes='更新弹窗示例',download='https://github.com/zhangmm1201/LanBridgeVPN/releases/tag/v0.9.10')))
+ sys.exit(0)
 if sys.argv[1]=='validate':
  os.execv('/usr/bin/arch',['arch','-'+os.environ['LANBRIDGE_TEST_ARCH'],os.path.join(os.path.dirname(__file__),'real-helper'),'validate'])
 if sys.argv[1]=='check-cert':

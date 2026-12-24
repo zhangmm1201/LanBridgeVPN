@@ -2,6 +2,8 @@
 
 在家或出差时，用岚桥连接公司的 SoftEther VPN，访问内部网站、代码仓库和办公系统。**只有指定的内网流量走 VPN**，微信、视频和普通网页继续使用当前的 Wi-Fi 或有线网络。
 
+[下载最新版本](https://github.com/zhangmm1201/LanBridgeVPN/releases/latest) · [查看更新记录](https://github.com/zhangmm1201/LanBridgeVPN/releases)
+
 ![岚桥 VPN 的 Mac 界面：左侧为深色模式下的配置列表，右侧为浅色模式下的连接详情。图中为示例配置。](assets/QuickStart.png)
 
 ## 第一次连接
@@ -44,6 +46,7 @@
 
 ## 日常使用
 
+- **检查更新**：启动时和运行期间每 12 小时，岚桥会检查 GitHub 上的最新版本。发现新版后，弹窗会显示更新内容。点 **下载更新** 可在浏览器中下载适合当前客户端的安装包，或点 **稍后** 继续使用。也可以从 Mac 应用菜单或菜单栏、Windows 系统托盘选择 **检查更新…**。
 - **快速连接**：Mac 点菜单栏的山峰图标，Windows 右键点击系统托盘中的岚桥图标，选择已保存的配置。要切换到另一个网络，先断开当前连接。
 - **断线重连**：已连接后遇到短时断网，岚桥会在 75 秒内尝试恢复连接。看到「正在重连」时可以点 **取消**。账号、证书或配置出错时，请先按提示处理，再手动连接。
 - **关闭窗口**：VPN 会继续运行。需要结束连接时，点 **断开连接**。升级前请先断开，再从菜单栏或系统托盘退出岚桥。
@@ -101,7 +104,7 @@ python -B build.py --platform windows --arch arm64
 
 在 Mac 上交叉打包 Windows 版时，将命令开头的 `python` 换成 `python3`。两个平台都可以用 `--arch all` 一次生成该平台的两个安装包。
 
-测试和发布细节见[构建与发布指南](build_tools/README.md)。
+推送到 `main` 前，在 [config/release-notes.md](config/release-notes.md) 写好本次更新内容。四个安装包构建和测试成功后，GitHub Actions 会自动发布新版本。发布页与客户端弹窗共用这份说明。详见[构建与发布指南](build_tools/README.md)。
 
 ## 许可证
 

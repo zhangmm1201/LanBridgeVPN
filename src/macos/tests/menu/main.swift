@@ -45,6 +45,19 @@ func checkMenu() throws {
     try verify(
         !d.applicationShouldTerminateAfterLastWindowClosed(app) && item.isVisible
             && button.image?.isTemplate == true && button.toolTip?.contains("未连接") == true, "idle icon")
+    try verify(labels().contains("检查更新…"), "update menu missing")
+    let updates = UpdateController(helper: c.helper, current: "0.9.9")
+    updates.start(window: window) { true }
+    try waitFor("update sheet did not appear") { window.attachedSheet != nil }
+    func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+    let sheet = views(window.attachedSheet!.contentView!)
+    let text = sheet.compactMap { ($0 as? NSTextField)?.stringValue }.joined()
+    let actions = sheet.compactMap { $0 as? NSButton }
+    try verify(text.contains("0.9.10") && text.contains("更新弹窗示例") &&
+        actions.contains { $0.title == "下载更新" }, "release notes or download missing")
+    actions.first { $0.title == "稍后" }?.performClick(nil)
+    try waitFor("update sheet did not close") { window.attachedSheet == nil }
+    print("PASS: new version, release notes, download action and deferred update")
     try closeWindow()
     try click("新增配置…")
     try verify(window.isVisible && c.editing && !labels().contains("新增配置…"), "new from menu")

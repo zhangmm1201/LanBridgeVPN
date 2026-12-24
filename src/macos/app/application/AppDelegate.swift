@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var window: NSWindow!
     private(set) var item: NSStatusItem?
     private var trackingMenu = false
+    private lazy var updates = UpdateController(helper: client.helper)
     func applicationDidFinishLaunching(_ n: Notification) {
         let menu = NSMenu()
         let application = NSMenu()
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         application.addItem(
             withTitle: "关于\(Product.name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        application.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         application.addItem(.separator())
         application.addItem(
             withTitle: "隐藏\(Product.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -67,7 +69,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             refresh(client.stage)
             show()
+            updates.start(window: w) { [weak self] in
+                guard let self else { return false }
+                return !client.editing && (canStart || client.stage == .online)
+            }
         #endif
+    }
+    @objc func checkUpdates() {
+        show()
+        updates.check(manual: true)
+    }
+    func windowDidBecomeKey(_ notification: Notification) {
+        updates.presentIfReady()
     }
     @objc func show() {
         if NSApp.isHidden { NSApp.unhide(nil) }
@@ -135,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(.separator())
         }
         row("打开\(Product.name)", action: #selector(show), symbol: "macwindow")
+        row("检查更新…", action: #selector(checkUpdates), symbol: "arrow.triangle.2.circlepath")
         menu.addItem(.separator())
         menu.addItem(
             withTitle: "退出\(Product.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
@@ -152,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         button.toolTip = label
         button.setAccessibilityLabel(label)
         if trackingMenu, let menu = item?.menu { menuNeedsUpdate(menu) }
+        if s == .idle || s == .online { updates.presentIfReady() }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         show()

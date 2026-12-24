@@ -12,8 +12,7 @@ TESTS = MACOS / 'tests'
 def verify(go, env, mac, tmp, arch, min_os):
     launch = ['/usr/bin/arch', '-' + arch]
     if subprocess.run(launch + ['/usr/bin/true'], capture_output=True).returncode:
-        print('当前 Mac 不可运行，已完成静态架构检查：' + arch, flush=True)
-        return
+        raise SystemExit('当前 Mac 无法运行目标架构的测试：' + arch)
     print('测试 ' + arch, flush=True)
     subprocess.run([go, 'test', '-mod=vendor', '-trimpath', '-buildvcs=false',
                     './cmd/lanbridge', './internal/config', './internal/nic', './internal/engine', './internal/l2'],

@@ -4,11 +4,17 @@
 
 以下命令均在项目根目录执行。`build.py` 是两个平台的统一入口，省略 `--platform` 时默认选择本机平台。中间文件在 `.build/`，独立安装包在 `dist/`，两个目录均由 Git 忽略。完整项目含 `src/windows/` 和 `src/shared/`；从 Mac 应用提取的随包源码只含构建 Mac 版所需的部分。
 
-## 发版配置
+## 自动发布
 
-改版本只需编辑 `config/release.json`。`version` 是对外显示的版本号（字符串），用于「关于」和 DMG 文件名；`buildNumber` 是正整数，每次发布时递增。`minimumMacOS` 是最低支持版本，只有更改系统兼容范围才调整，Swift、Go 和应用元数据共用这一项。
+1. 编辑 [config/release-notes.md](../config/release-notes.md)，替换为本次面向用户的更新说明。每项一行，使用 `- ` 开头，共 1–600 字。客户端按纯文本显示；无需在正文重复版本号。未改动此文件时会复用原文。
+2. 推送到 `main`。[Release 工作流](../.github/workflows/release.yml) 在 Apple 芯片和 Intel Mac 上分别构建并测试 DMG，在 Windows 上测试核心逻辑并分别打包 x64、ARM64。任一任务失败则不发布。其他分支和标签不会触发发布。
+3. 在 [Actions](https://github.com/zhangmm1201/LanBridgeVPN/actions/workflows/release.yml) 查看进度。[Releases](https://github.com/zhangmm1201/LanBridgeVPN/releases) 包含四个独立安装包、完整源码、公开配置模板和 SHA-256 校验文件。发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，只有该任务申请 `contents: write`。
 
-当前使用 `0.x.y` 版本号，正式版定为 `1.0.0`，后续发版暂不超过 `1.0.0`。例如，发布 `0.9.2` 时，`version` 是 `"0.9.2"`，`buildNumber` 是 `19`。`config/example.json` 是公开模板，打包时只在 `dist/example.json` 不存在时复制一份。请把个人配置保存在源码目录之外。
+`config/release.json` 中的 `version` 和 `buildNumber` 是起始版本与构建号。CI 将本工作流的运行序号减一，分别加到补丁号和构建号上。第 1 次是 `0.9.3`（20），第 2 次是 `0.9.4`（21）。失败会占用序号，重跑同一次任务不会再加一。无需手改版本或推标签。CI 只修改临时检出目录；想在本机重建相同版本时，使用该 Release 附带的 `LanBridgeVPN-<版本号>-Source.zip`。`minimumMacOS` 仅在兼容范围改变时调整。
+
+客户端通过 GitHub 的公开 `releases/latest` 接口检查更新，仅比较正式版的三段数字版本号。更新说明来自发布正文，只有找到匹配当前客户端架构的安装包时才提示下载。检查不发送账号、VPN 配置或密码；不会静默安装。自动检查失败时不弹窗，可手动重试。
+
+`config/example.json` 是公开模板，打包时只在 `dist/example.json` 不存在时复制一份。请把个人配置保存在源码目录之外。
 
 ## 公开源码
 
@@ -20,7 +26,7 @@
 
 1. 在 Mac 上准备 Xcode 或安装带有 Swift 编译器和 macOS SDK 的 Command Line Tools：`xcode-select --install`。本项目使用 Python 3.9 及以上版本，构建本身只用 Python 标准库。
 2. 双击 `build_tools/build.command`，或在此目录打开终端，运行 `python3 build.py --arch all`，分别构建两个包。只需要一个架构时，按下表选择。
-3. 在终端运行 `open dist` 查看已生成的 DMG。重复构建会更新同名 DMG，不会替换已安装的应用。默认检查 ARM 包，Intel 只打包，不挂载、不验证。
+3. 在终端运行 `open dist` 查看已生成的 DMG。重复构建会更新同名 DMG，不会替换已安装的应用。两种架构默认都检查镜像。
 
 | 目标 | 命令 |
 | --- | --- |
@@ -31,11 +37,11 @@ Go 第三方包已放在 `src/shared/network/vendor`，不需要下载模块。�
 
 ### macOS 验证
 
-ARM 包默认执行镜像检查。Intel 包仅在明确加上 `--test` 时执行检查和测试。若只需测试 ARM，请用 `--arch arm64 --test`，因为 `--arch all --test` 会测试两种架构。
+用 `--arch all --test` 一次测试两种架构，或按下面的命令分别测试。
 
 镜像检查会校验 DMG、只读挂载，检查「应用程序」快捷方式及安装窗口资源。脚本将应用复制到临时目录，卸载镜像后检查签名、内附源码、执行权限以及主程序和网络助手的架构。
 
-可加 `--test` 运行网络、配置、钥匙串和菜单测试。Apple 芯片的 Mac 如已安装 Rosetta，可运行 Intel 测试。无法执行目标架构时脚本只做静态检查并明确提示。登录使用模拟服务和独立的临时钥匙串条目；不接入实际 VPN。菜单测试会短暂显示测试窗口。应用使用本机临时签名，未使用 Developer ID 或 Apple 公证。
+可加 `--test` 运行网络、配置、钥匙串、更新弹窗和菜单测试。Apple 芯片的 Mac 如已安装 Rosetta，可运行 Intel 测试。要求测试但无法执行目标架构时，脚本将报告失败。登录使用模拟服务和独立的临时钥匙串条目；不接入实际 VPN。菜单测试会短暂显示测试窗口。应用使用本机临时签名，未使用 Developer ID 或 Apple 公证。
 
 ```sh
 python3 build.py --arch arm64 --test

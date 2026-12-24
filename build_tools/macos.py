@@ -19,10 +19,7 @@ def package(go, arch, output, test, release):
         bundle(app, release)
         image = tmp / release.image_name(arch)
         create_dmg(stage, image)
-        if arch == 'arm64' or test:
-            mac = verify_dmg(image, tmp, arch)
-        else:
-            print('Intel 仅打包，已跳过挂载和验证。', flush=True)
+        mac = verify_dmg(image, tmp, arch)
         if test:
             from src.macos.tests.run import verify
             verify(go, go_env(arch, release), mac, tmp, arch, release.minimum_macos)

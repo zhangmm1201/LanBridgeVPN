@@ -23,7 +23,7 @@ def source_files(*, windows):
     # source extensions within their own trees, not arbitrary workstation files.
     files = {
         '': '.gitignore README.md LICENSE THIRD_PARTY_LICENSES.txt build.py',
-        'config': 'release.json toolchain.json example.json',
+        'config': 'release.json release-notes.md toolchain.json example.json',
         'build_tools': '__init__.py project.py compiler.py bundle.py source.py macos.py dmg.py build.command README.md',
         'assets': 'LanBridge.icns Dawn.png Dusk.png QuickStart.png Installer.tiff InstallerLayout.bin art.py',
         'src/macos/tests': '__init__.py run.py mock_helper.py',
@@ -39,7 +39,8 @@ def source_files(*, windows):
         'src/shared/network/vendor': {'.go', '.s', '.c', '.m'},
     }
     if windows:
-        files['build_tools'] += ' windows.py build.bat'
+        files['.github/workflows'] = 'release.yml'
+        files['build_tools'] += ' windows.py build.bat release.py'
         files['src/windows'] = ('README.md Directory.Build.props Setup.nsi app/LanBridge.ico '
                                 'app/LanBridgeVPN.csproj tests/Tests.csproj tests/Check-Installation.ps1')
         for name in ('app', 'core', 'tests'):
