@@ -19,10 +19,9 @@ type releaseTransport func(*http.Request) (*http.Response, error)
 
 func (f releaseTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestCheckUpdateSources(t *testing.T) {
+func TestCheckUpdateOnlyDownloadsManifest(t *testing.T) {
 	const manifest = "https://github.com/" + repository + "/releases/latest/download/update.json"
 	const asset = "https://release-assets.githubusercontent.com/test/update.json"
-	const api = "https://api.github.com/repos/" + repository + "/releases/latest"
 	platform := runtime.GOOS + "/" + runtime.GOARCH
 	url := releaseURL("0.9.8", platform)
 	digest := strings.Repeat("b", 64)
@@ -31,34 +30,30 @@ func TestCheckUpdateSources(t *testing.T) {
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
 	for _, tc := range []struct {
-		name, current, location, body string
-		apiStatus                     int
-		wantAPI, wantErr              bool
+		name, current  string
+		status         int
+		location, body string
+		wantErr        bool
 	}{
-		{"rate limited API", "0.9.7", asset, data, 403, false, false},
-		{"already current", "0.9.8", asset, data, 403, false, false},
-		{"legacy release", "0.9.7", "", "", 200, true, false},
-		{"invalid manifest", "0.9.7", asset, strings.Replace(data, digest, "bad", 1), 200, true, false},
-		{"untrusted redirect", "0.9.7", "https://example.org/update.json", data, 403, true, true},
-		{"both unavailable", "0.9.7", "", "", 403, true, true},
+		{"new version", "0.9.7", 302, asset, data, false},
+		{"already current", "0.9.8", 302, asset, data, false},
+		{"missing manifest", "0.9.7", 404, "", "", true},
+		{"rate limited", "0.9.7", 429, "", "", true},
+		{"invalid manifest", "0.9.7", 302, asset, strings.Replace(data, digest, "bad", 1), true},
+		{"untrusted redirect", "0.9.7", 302, "https://example.org/update.json", data, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var usedAPI bool
 			http.DefaultTransport = releaseTransport(func(r *http.Request) (*http.Response, error) {
 				status, body := 200, ""
 				header := make(http.Header)
 				switch r.URL.String() {
 				case manifest:
-					status = 404
+					status = tc.status
 					if tc.location != "" {
-						status = 302
 						header.Set("Location", tc.location)
 					}
 				case asset:
 					body = tc.body
-				case api:
-					usedAPI = true
-					status, body = tc.apiStatus, data
 				default:
 					t.Fatalf("unexpected request: %s", r.URL)
 				}
@@ -66,8 +61,8 @@ func TestCheckUpdateSources(t *testing.T) {
 			})
 			var out bytes.Buffer
 			err := checkUpdate(t.Context(), strings.NewReader(tc.current+"\n"), &out)
-			if (err != nil) != tc.wantErr || usedAPI != tc.wantAPI {
-				t.Fatalf("API requested: %v, error: %v", usedAPI, err)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("want error: %v, got: %v", tc.wantErr, err)
 			}
 			if tc.wantErr {
 				if out.Len() != 0 {

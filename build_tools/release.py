@@ -43,7 +43,7 @@ def assets(release):
 
 
 def update_manifest(tag, notes, files):
-    # Match the GitHub API fields consumed by both desktop clients.
+    # Keep the manifest format compatible with existing desktop clients.
     installers = []
     for path in files:
         if path.suffix not in ('.dmg', '.exe'):
