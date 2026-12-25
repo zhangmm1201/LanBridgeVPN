@@ -8,10 +8,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -66,13 +64,6 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) == 2 && os.Args[1] == "fingerprint" {
-		if err := inspect(ctx); err != nil {
-			fmt.Fprintln(os.Stderr, "无法读取证书：", err)
-			os.Exit(1)
-		}
-		return
-	}
 	if len(os.Args) == 2 && os.Args[1] == "check-cert" {
 		sc := bufio.NewScanner(os.Stdin)
 		if !sc.Scan() || sc.Text() == "" {
@@ -98,8 +89,8 @@ func main() {
 	os.Exit(2)
 }
 
-// Probe without login data. Only an explicit user decision can turn a candidate
-// into a pin; the subsequent VPN handshake always verifies the peer again.
+// Probe without login data. The VPN handshake verifies the same trust decision,
+// and clients persist it only after a successful connection.
 func checkCertificate(ctx context.Context, target string) (string, error) {
 	conn, err := transport.Dial(ctx, transport.Options{Server: target, Timeout: 12 * time.Second})
 	if err == nil {
@@ -115,40 +106,12 @@ func checkCertificate(ctx context.Context, target string) (string, error) {
 
 func certificateCandidate(leaf *x509.Certificate, now time.Time) (string, error) {
 	if now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
-		return "", fmt.Errorf("服务器证书不在有效期内，请检查系统时间或联系管理员。")
+		return "", fmt.Errorf("无法验证服务器身份，请检查系统时间或联系管理员。")
 	}
 	if !bytes.Equal(leaf.RawIssuer, leaf.RawSubject) ||
 		leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) != nil {
-		return "", fmt.Errorf("系统无法验证服务器证书，请联系管理员核对服务器地址和证书。")
+		return "", fmt.Errorf("无法验证服务器身份，请检查服务器地址或联系管理员。")
 	}
 	fp := transport.CertFingerprint(tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}})
-	return "CONFIRM " + fp, nil
-}
-
-// Read the peer certificate for display only. No login data is sent in this mode.
-func inspect(ctx context.Context) error {
-	sc := bufio.NewScanner(os.Stdin)
-	if !sc.Scan() {
-		return fmt.Errorf("缺少服务器")
-	}
-	target := sc.Text()
-	host, port, e := net.SplitHostPort(target)
-	n, pe := strconv.Atoi(port)
-	if e != nil || host == "" || pe != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("请检查服务器和端口")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, ServerName: host}}
-	c, e := d.DialContext(ctx, "tcp", target)
-	if e != nil {
-		return e
-	}
-	defer c.Close()
-	fp := transport.CertFingerprint(c.(*tls.Conn).ConnectionState())
-	if len(fp) != 64 {
-		return fmt.Errorf("服务器未提供证书")
-	}
-	fmt.Println(fp)
-	return nil
+	return "PIN " + fp, nil
 }

@@ -57,8 +57,13 @@ public sealed record Profile(string Name, string Host, string Port, string Hub, 
         return bytes;
     }
 }
-public sealed record Entry(Guid Id, Profile Profile, bool Remember)
+public sealed record Entry(Guid Id, Profile Profile, bool Remember, bool SystemTrust = false)
 {
     [JsonIgnore] public string Target => $"LanBridgeVPN/{Id:N}/{Profile.Identity}";
     public bool NeedsPassword(Entry? previous) => previous == null || (Remember && (!previous.Remember || previous.Target != Target));
+    public Entry Edit(Profile draft, bool remember)
+    {
+        bool sameServer = Profile.Server.Equals(draft.Server, StringComparison.OrdinalIgnoreCase);
+        return new Entry(Id, draft with { Pin = sameServer ? Profile.Pin : "" }, remember, sameServer && SystemTrust);
+    }
 }

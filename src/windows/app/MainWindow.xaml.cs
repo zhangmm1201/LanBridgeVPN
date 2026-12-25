@@ -97,7 +97,7 @@ public partial class MainWindow : Window, IConnectionView
         if (editor.ShowDialog() != true) return;
         profiles.Commit(editor.Result, editor.Password); Refresh(editor.Result);
         once = editor.Result.Remember ? "" : editor.Password;
-        Message("配置已保存。点击「连接」后将检查服务器证书。");
+        Message("配置已保存。点「连接」即可使用。");
     });
     void Add(object sender, RoutedEventArgs e) => Change(null);
     void Edit(object sender, RoutedEventArgs e) => Change((Entry)((Button)sender).DataContext);
@@ -149,13 +149,6 @@ public partial class MainWindow : Window, IConnectionView
         if (exiting) Exit();
     }
 
-    bool IConnectionView.ConfirmCertificate(Profile profile, string pin)
-    {
-        Reveal();
-        return MessageBox.Show(this, $"{profile.Server} 使用自签名证书。请与管理员核对 SHA-256 指纹：\n\n{pin[..32]}\n{pin[32..]}\n\n指纹一致并信任此服务器？",
-            "确认服务器证书", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
-    }
-
     (Entry Item, string Password)? IConnectionView.PromptPassword(Entry item)
     {
         Reveal();
@@ -171,7 +164,7 @@ public partial class MainWindow : Window, IConnectionView
             Refresh(entries.FirstOrDefault(x => x.Id == id));
         }
         else State(phase switch {
-            Phase.Checking => "验证证书", Phase.Connecting => "正在连接", Phase.Online => "已连接",
+            Phase.Checking => "正在准备连接", Phase.Connecting => "正在连接", Phase.Online => "已连接",
             Phase.Reconnecting => "正在重连", Phase.Stopping => "正在断开", _ => "未连接"
         });
         if (error && !exiting) Reveal();

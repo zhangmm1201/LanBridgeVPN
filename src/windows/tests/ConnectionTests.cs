@@ -9,14 +9,17 @@ using LanBridge;
 internal sealed class ConnectionTests : ITunnel, IConnectionView
 {
     readonly List<Phase> phases = new();
-    int saved, prompts;
-    bool accept = true;
+    int saved, prompts, probes;
+    string? discovered = new string('a', 64);
+    Entry? committed;
+    bool cancelLogin;
     ConnectionCoordinator coordinator = null!;
 
     public async Task Verify(Entry sample)
     {
         coordinator = new(this, this, _ => null, (entry, password) => {
-            if (!entry.Remember || entry.Profile.Pin.Length != 64 || password != "example") throw new Exception("wrong credential binding");
+            if (!entry.Remember || password != "example") throw new Exception("wrong credential binding");
+            committed = entry;
             saved++;
         });
         var unpinned = sample with { Profile = sample.Profile with { Pin = "" } };
@@ -24,16 +27,30 @@ internal sealed class ConnectionTests : ITunnel, IConnectionView
         if (saved != 1 || prompts != 1 || coordinator.Busy || !phases.SequenceEqual(new[] {
             Phase.Checking, Phase.Connecting, Phase.Online, Phase.Reconnecting, Phase.Online, Phase.Stopping, Phase.Idle }))
             throw new Exception("unexpected reconnect sequence: " + string.Join(", ", phases));
-        accept = false;
+        if (committed?.Profile.Pin != discovered || probes != 1) throw new Exception("first-use identity was not saved");
+        cancelLogin = true;
         await coordinator.Connect(unpinned, "");
-        if (saved != 1 || prompts != 1 || coordinator.Busy) throw new Exception("rejected certificate reached login");
-        Console.WriteLine("PASS: Windows reconnect, stop, single credential commit and certificate refusal.");
+        if (saved != 1 || prompts != 2 || coordinator.Busy) throw new Exception("cancel saved a new identity");
+        cancelLogin = false;
+        await coordinator.Connect(sample, "example");
+        if (probes != 2 || saved != 1) throw new Exception("imported identity replaced");
+        discovered = null;
+        await coordinator.Connect(unpinned, "");
+        if (committed is not { SystemTrust: true, Profile.Pin: "" } known) throw new Exception("missing system trust");
+        discovered = new string('b', 64);
+        await coordinator.Connect(known, "example");
+        if (probes != 3 || saved != 2) throw new Exception("downgraded system trust");
+        Console.WriteLine("PASS: Windows automatic first use, cancellation, reconnect and retained server identity.");
     }
-    public Task<string?> CheckCertificate(Profile profile, CancellationToken token) => Task.FromResult<string?>(new string('a',64));
-    public bool ConfirmCertificate(Profile profile, string pin) => accept;
+    public Task<string?> CheckCertificate(Profile profile, CancellationToken token)
+    {
+        probes++;
+        return Task.FromResult(discovered);
+    }
     public (Entry Item, string Password)? PromptPassword(Entry item)
     {
         prompts++;
+        if (cancelLogin) return null;
         return (item with { Remember = true }, "example");
     }
     public void UpdateConnection(Phase phase, string message, bool error = false)

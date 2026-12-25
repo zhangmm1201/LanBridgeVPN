@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,13 +61,8 @@ func Decode(data []byte) (Request, error) {
 	}
 	if r.CertSHA256 != "" {
 		r.CertSHA256 = strings.ToLower(strings.ReplaceAll(r.CertSHA256, ":", ""))
-		if len(r.CertSHA256) != 64 {
-			return r, fmt.Errorf("SHA-256 证书指纹应为 64 个十六进制字符")
-		}
-		for _, c := range r.CertSHA256 {
-			if !strings.ContainsRune("0123456789abcdef", c) {
-				return r, fmt.Errorf("证书指纹只能包含十六进制字符")
-			}
+		if _, err := hex.DecodeString(r.CertSHA256); len(r.CertSHA256) != 64 || err != nil {
+			return r, errors.New("服务器身份信息无效，请联系管理员获取最新配置。")
 		}
 	}
 	if r.Gateway != "" {

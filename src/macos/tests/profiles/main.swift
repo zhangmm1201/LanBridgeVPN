@@ -99,6 +99,8 @@ func verify() throws {
     c.submitPassword(first, remember: false)
     try connected("A")
     try check(!c.profile.remembers && didFail({ try vault.get(a) }) && c.password.isEmpty, "one use only")
+    a = c.profile
+    try check(a.systemTrust == true && a.pin.isEmpty, "system trust not retained")
     c.edit(a)
     c.profile.remembers = true
     c.password = first
@@ -238,20 +240,13 @@ func verify() throws {
     c.connect()
     c.stop()
     try waitUntil("cancel probe") { !c.busy }
-    try check(c.trustRequest == nil && c.profile == local && c.task == nil, "cancelled probe continued")
+    try check(try c.profile == local && c.task == nil && vault.get(local) == first, "cancel changed identity")
+    try vault.put("reject", for: local)
     c.connect()
-    try waitUntil("first use") { c.trustRequest != nil }
-    let firstRequest = c.trustRequest!
-    try check(
-        c.locked && c.task == nil && !c.askPassword && !c.accessingVault, "credentials requested too soon")
-    c.resolveTrust(firstRequest.id, accept: false)
-    try check(
-        try c.ready && c.profile == local && vault.get(local) == first, "cancel changed keychain or pin")
+    try waitUntil("rejected first login") { !c.busy && !c.accessingVault && !c.error.isEmpty }
+    try check(try c.profile == local && vault.get(local) == "reject", "failed login saved trust")
+    try vault.put(first, for: local)
     c.connect()
-    try waitUntil("reopen trust dialog") { c.trustRequest != nil }
-    c.resolveTrust(firstRequest.id, accept: true)
-    try check(c.trustRequest != nil && c.profile == local, "stale trust accepted")
-    c.resolveTrust(c.trustRequest!.id, accept: true)
     try connected("A")
     let trusted = c.profile
     try check(
@@ -277,10 +272,10 @@ func verify() throws {
     c.connect()
     try waitUntil("pin mismatch") { !c.busy }
     try check(
-        !c.error.isEmpty && c.trustRequest == nil && c.profile == different && !c.askPassword,
+        !c.error.isEmpty && c.profile == different && !c.askPassword,
         "replaced changed pin")
     print(
-        "PASS: first trust, cancellation, stale requests, saved password, reconnect and changed pin blocked")
+        "PASS: first trust, cancellation, rejected login, saved password, reconnect and changed pin blocked")
     let freshID = domain + ".first"
     let freshDefaults = UserDefaults(suiteName: freshID)!
     defer { freshDefaults.removePersistentDomain(forName: freshID) }
@@ -312,20 +307,12 @@ func verify() throws {
             && didFail({ try vault.get(fresh.profile) }),
         "optional name and one-use password")
     fresh.connect()
-    try waitUntil("new user trust") { fresh.trustRequest != nil }
-    let request = fresh.trustRequest!
-    let formatted = Array(repeating: "CC", count: 32).joined(separator: ":")
-    try check(
-        request.compare(formatted) == .match && request.compare("bad") == .invalid
-            && request.compare(String(repeating: "a", count: 64)) == .mismatch,
-        "administrator fingerprint comparison")
-    fresh.resolveTrust(request.id, accept: true)
-    try waitUntil("new user's first login") { fresh.stage == .online || fresh.askPassword }
+    try waitUntil("new user's first login") { (fresh.stage == .online && !fresh.accessingVault) || fresh.askPassword }
     try check(!fresh.askPassword && fresh.link?.device == "A", "first login did not use the entered password")
     fresh.stop()
     try waitUntil("new user's disconnect") { !fresh.busy }
     try check(
-        fresh.profile.pin == request.fingerprint && !fresh.profile.remembers && fresh.password.isEmpty
+        fresh.profile.pin == String(repeating: "c", count: 64) && !fresh.profile.remembers && fresh.password.isEmpty
             && didFail({ try vault.get(fresh.profile) }),
         "first user secret persisted")
     let imported = Client(defaults: freshDefaults, vault: vault)
@@ -337,7 +324,7 @@ func verify() throws {
         "single first import must select, not connect")
     imported.connect()
     try check(
-        imported.trustRequest == nil && imported.askPassword, "imported pin did not skip first-use discovery")
+        imported.task == nil && imported.askPassword, "imported pin did not skip first-use discovery")
     print(
         "PASS: required password with either remember setting, one-use login after first trust and trusted import"
     )

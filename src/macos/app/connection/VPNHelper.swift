@@ -12,13 +12,9 @@ struct VPNHelper {
         let (valid, message) = try run("validate", request)
         if !valid {
             let reason = message.replacingOccurrences(of: "连接失败: ", with: "")
-            let advanced = ["网关", "DNS", "指纹", "内网网段", "内网域名"].contains(where: reason.contains)
+            let advanced = ["网关", "DNS", "内网网段", "内网域名"].contains(where: reason.contains)
             throw ProfileValidationError(reason, advanced: advanced)
         }
-    }
-
-    func fingerprint(_ target: String) throws -> (Bool, String) {
-        try run("fingerprint", Data((target + "\n").utf8))
     }
 
     struct Update: Decodable {
@@ -36,7 +32,7 @@ struct VPNHelper {
             let (ok, response) = try run("check-cert", Data((target + "\n").utf8), process: process)
             return CertificateCheck(ok: ok, response: response)
         } catch {
-            return .failure("无法检查服务器证书。")
+            return .failure("无法验证服务器身份，请联系管理员。")
         }
     }
 

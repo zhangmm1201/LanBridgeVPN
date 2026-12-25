@@ -12,6 +12,8 @@ struct Profile: Codable, Identifiable, Equatable {
     var insideNetworks: String?, insideDomains: String?
     // Optional so that profiles created before 2.2 still decode.
     var rememberPassword: Bool?
+    // Once system trust succeeds, never fall back to first-use trust for this server.
+    var systemTrust: Bool?
     var remembers: Bool {
         get { rememberPassword == true }
         set { rememberPassword = newValue ? true : nil }

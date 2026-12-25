@@ -6,7 +6,7 @@ struct ProfileEditor: View {
     func sectionButton(advanced: Bool) -> some View {
         let open = c.advancedOpen == advanced
         let p = c.profile
-        let count = [p.gateway, p.dns, p.pin, p.insideNetworks ?? "", p.insideDomains ?? ""].filter {
+        let count = [p.gateway, p.dns, p.insideNetworks ?? "", p.insideDomains ?? ""].filter {
             !$0.clean.isEmpty
         }.count
         return Button {
@@ -99,22 +99,6 @@ struct ProfileEditor: View {
                 Divider()
                 Row("network", "DNS 服务器") {
                     field("DNS 服务器", $c.profile.dns, help: "留空使用 VPN 分配的 DNS，多个 IPv4 地址用逗号分隔")
-                }
-            }
-            Well {
-                Row("checkmark.seal", "证书验证") {
-                    HStack {
-                        Text(c.profile.pin.isEmpty ? "连接时自动检查" : "已设置指纹").foregroundStyle(.secondary)
-                        Spacer()
-                        Button {
-                            c.showCertificate()
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(c.profile.pin.isEmpty ? "设置" : "查看")
-                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                            }.frame(height: 30).contentShape(Rectangle())
-                        }.buttonStyle(.plain).foregroundStyle(ink)
-                    }
                 }
             }
         }

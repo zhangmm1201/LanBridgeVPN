@@ -15,7 +15,6 @@ internal interface ITunnel
 
 internal interface IConnectionView
 {
-    bool ConfirmCertificate(Profile profile, string pin);
     (Entry Item, string Password)? PromptPassword(Entry item);
     void UpdateConnection(Phase phase, string message, bool error = false);
 }
@@ -51,14 +50,15 @@ internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view
         bool failed = false;
         try
         {
-            Report(Phase.Checking, "正在检查服务器证书…");
+            Report(Phase.Checking, "正在连接服务器…");
             var current = original;
-            string? pin = await tunnel.CheckCertificate(original.Profile, token);
-            token.ThrowIfCancellationRequested();
-            if (pin != null)
+            // Only an unknown server can acquire a first-use pin. Never replace
+            // an existing pin or downgrade a server that passed system trust.
+            if (!original.SystemTrust && original.Profile.Pin.Length == 0)
             {
-                if (!view.ConfirmCertificate(original.Profile, pin)) return;
-                current = original with { Profile = (original.Profile with { Pin = pin }).Checked() };
+                string? pin = await tunnel.CheckCertificate(original.Profile, token);
+                current = pin == null ? original with { SystemTrust = true } :
+                    original with { Profile = original.Profile with { Pin = pin } };
             }
             token.ThrowIfCancellationRequested();
             if (password == "") password = readPassword(original) ?? "";

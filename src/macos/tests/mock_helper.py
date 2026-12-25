@@ -8,13 +8,13 @@ if sys.argv[1]=='validate':
  os.execv('/usr/bin/arch',['arch','-'+os.environ['LANBRIDGE_TEST_ARCH'],os.path.join(os.path.dirname(__file__),'real-helper'),'validate'])
 if sys.argv[1]=='check-cert':
  target=sys.stdin.read().strip()
- if target=='self.example.org:992': print('CONFIRM '+'c'*64)
+ if target=='self.example.org:992': print('PIN '+'c'*64)
  elif target=='vpn.example.org:443': print('SYSTEM')
  else: sys.exit(1)
  sys.exit(0)
 p=json.loads(sys.stdin.readline())
 if p['server']=='self.example.org:992' and p['cert_sha256']!='c'*64:
- print('ERROR '+json.dumps(dict(code='certificate_changed',message='服务器证书已更换。')),flush=True)
+ print('ERROR '+json.dumps(dict(code='certificate_changed',message='服务器身份已变更。')),flush=True)
  sys.exit(1)
 if not p['password'].startswith(('A ','B ')):
  print('ERROR login refused',flush=True)

@@ -5,10 +5,12 @@ final class Client: ObservableObject {
     @Published var profile = Profile() {
         didSet {
             if editing && oldValue.id == profile.id {
-                if oldValue.server != profile.server && !oldValue.pin.isEmpty {
-                    profile.pin = ""
-                    note = "服务器已更改，请重新核对证书。"
-                } else if oldValue != profile && oldValue.pin == profile.pin {
+                if oldValue.server.lowercased() != profile.server.lowercased() {
+                    let saved = original.flatMap { $0.server.lowercased() == profile.server.lowercased() ? $0 : nil }
+                    profile.pin = saved?.pin ?? ""
+                    profile.systemTrust = saved?.systemTrust
+                }
+                if oldValue != profile {
                     error = ""
                     note = ""
                 }
@@ -40,20 +42,13 @@ final class Client: ObservableObject {
         didSet { if askPassword { needsAttention?() } }
     }
     var returnSelection: UUID?
-    @Published var fetching = false
-    @Published var candidate = ""
-    @Published var askPin = false
-    @Published private(set) var trustRequest: TrustRequest?
-    @Published var editingCertificate = false
-    @Published var certificateDraft = ""
-    @Published var certificateError = ""
     @Published var accessingVault = false
     @Published var transfer: Transfer?
     @Published var transferring = false
     private let profileStore: ProfileStore
     private let vault: Vault
     let helper: VPNHelper
-    private var pendingPassword = ""
+    private var pendingSave: (profile: Profile, password: String)?
     private var probe: Process?
     private var tunnel: TunnelProcess?
     var task: Process? { probe ?? tunnel?.process }
@@ -79,8 +74,7 @@ final class Client: ObservableObject {
         do { try profileStore.save(profiles) } catch { self.error = "无法保存配置：" + error.localizedDescription }
     }
     var locked: Bool {
-        busy || accessingVault || editingCertificate || fetching || askPin || trustRequest != nil
-            || askPassword || transferring || transfer != nil
+        busy || accessingVault || askPassword || transferring || transfer != nil
     }
     var ready: Bool { !locked && !editing && original == profile }
     var changed: Bool { editing && (profile != (original ?? Profile(id: profile.id)) || !password.isEmpty) }
@@ -115,12 +109,21 @@ final class Client: ObservableObject {
     // MARK: - Sign-in and connection lifecycle
     func connect() {
         guard ready, valid(forSave: false) else { return }
-        // Saved pins are enforced by the VPN handshake, never replaced by discovery.
-        guard profile.pin.clean.isEmpty else {
-            beginLogin()
+        if password.isEmpty && !canReuse {
+            askPassword = true
             return
         }
+        startConnection(remember: profile.remembers)
+    }
+    private func startConnection(remember: Bool) {
         let current = profile
+        var target = current
+        target.remembers = remember
+        // Known servers are verified by the handshake, never rediscovered.
+        guard current.pin.clean.isEmpty, current.systemTrust != true else {
+            beginLogin(target)
+            return
+        }
         let probe = Process()
         self.probe = probe
         state(.checking)
@@ -131,64 +134,34 @@ final class Client: ObservableObject {
                 let cancelled = self.stage == .closing
                 self.probe = nil
                 self.state(.idle)
-                guard !cancelled, self.ready, self.profile == current else { return }
-                switch result {
-                case .trusted: self.beginLogin()
-                case .failure(let message): self.error = message
-                case .confirm(let fingerprint):
-                    self.trustRequest = TrustRequest(profile: current, fingerprint: fingerprint)
-                    self.needsAttention?()
+                guard self.ready, self.profile == current else { return }
+                if cancelled {
+                    self.password = ""
+                    return
                 }
+                switch result {
+                case .trusted: target.systemTrust = true
+                case .firstPin(let pin): target.pin = pin
+                case .failure(let message):
+                    self.password = ""
+                    self.error = message
+                    return
+                }
+                self.beginLogin(target)
             }
         }
     }
-    func resolveTrust(_ id: UUID, accept: Bool) {
-        guard let request = trustRequest, request.id == id else { return }
-        trustRequest = nil
-        guard accept, ready, profile == request.profile, profile.pin.clean.isEmpty else { return }
-        let old = profile
-        let oneUse = password
-        var pinned = old
-        pinned.pin = request.fingerprint
-        // Only an explicitly confirmed first pin can rebind a saved password.
-        // Editing a server, a user or a pre-existing pin still requires re-entry.
-        access({ store -> String? in
-            guard old.remembers else { return nil }
-            let secret: String
-            do { secret = try store.get(old) } catch Vault.Failure.missing { return nil }
-            try store.put(secret, for: pinned)
-            return secret
-        }) { secret in
-            guard self.ready, self.profile == old, let i = self.profiles.firstIndex(of: old) else { return }
-            pinned.remembers = secret != nil
-            self.profiles[i] = pinned
-            self.profile = pinned
-            self.persist()
-            if let secret {
-                self.launch(secret)
-            } else {
-                self.password = oneUse
-                self.beginLogin()
-            }
-        }
-    }
-    private func beginLogin() {
+    private func beginLogin(_ target: Profile) {
         guard ready else { return }
-        if password.isEmpty && !canReuse {
-            note = ""
-            error = ""
-            askPassword = true
-            return
-        }
         let current = profile
         if password.isEmpty {
             guard canReuse else { return }
             access({ try $0.get(current) }, promptIfMissing: true) { secret in
                 guard self.ready, self.profile == current else { return }
-                self.launch(secret)
+                self.launch(target, secret)
             }
         } else {
-            launch(password)
+            launch(target, password)
         }
     }
     func submitPassword(_ value: String, remember: Bool) {
@@ -200,17 +173,20 @@ final class Client: ObservableObject {
             password = ""
             return
         }
-        launch(value, remember: remember)
+        startConnection(remember: remember)
     }
-    private func launch(_ secret: String, remember: Bool = false) {
-        pendingPassword = remember ? secret : ""
+    private func launch(_ target: Profile, _ secret: String) {
+        // Keep first-use trust and any credential rebind provisional until CONNECTED.
+        if target != profile || (target.remembers && !password.isEmpty) {
+            pendingSave = (target, target.remembers ? secret : "")
+        }
         let session = TunnelProcess(helper: helper)
         tunnel = session
         lastError = ""
         state(.auth)
         do {
             try session.start(
-                profile.packet(secret),
+                target.packet(secret),
                 receive: { [weak self] event in
                     self?.received(event)
                 }, finish: { [weak self] in self?.finish() })
@@ -234,11 +210,9 @@ final class Client: ObservableObject {
             link = details
             started = Date()
             state(.online)
-            if !pendingPassword.isEmpty {
-                var updated = profile
-                updated.remembers = true
-                store(updated, replacement: pendingPassword)
-                pendingPassword = ""
+            if let pendingSave {
+                self.pendingSave = nil
+                store(pendingSave.profile, replacement: pendingSave.password)
             }
         }
     }
@@ -248,7 +222,7 @@ final class Client: ObservableObject {
         link = nil
         state(.idle)
         password = ""
-        pendingPassword = ""
+        pendingSave = nil
         if stopped && lastError.isEmpty { note = "VPN 已断开。" } else { error = lastError.isEmpty ? "连接已结束，请重新连接。" : lastError }
     }
     func stop() {

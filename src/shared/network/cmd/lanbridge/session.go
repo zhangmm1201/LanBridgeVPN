@@ -45,7 +45,7 @@ func describe(err error) failure {
 	case errors.Is(err, transport.ErrPinMismatch):
 		return failure{"certificate_changed", transport.ErrPinMismatch.Error()}
 	case errors.As(err, &cert):
-		return failure{"untrusted_certificate", "系统无法验证服务器证书，请联系管理员核对证书。"}
+		return failure{"untrusted_certificate", "无法验证服务器身份，请检查服务器地址或联系管理员。"}
 	case errors.Is(err, nic.ErrRouteConflict):
 		return failure{"route_conflict", "系统路由已被占用，请检查本地网络或其他 VPN。"}
 	case errors.As(err, &server):

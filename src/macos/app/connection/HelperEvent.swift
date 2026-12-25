@@ -32,22 +32,22 @@ enum HelperEvent {
 
 enum CertificateCheck {
     case trusted
-    case confirm(String)
+    case firstPin(String)
     case failure(String)
 
     init(ok: Bool, response: String) {
-        let prefix = "CONFIRM "
+        let prefix = "PIN "
         let fingerprint = String(response.dropFirst(prefix.count))
         if !ok {
-            self = .failure(response.isEmpty ? "无法检查服务器证书。" : response)
+            self = .failure(response.isEmpty ? "无法验证服务器身份，请联系管理员。" : response)
         } else if response == "SYSTEM" {
             self = .trusted
         } else if response.hasPrefix(prefix), fingerprint.count == 64,
             fingerprint.allSatisfy({ $0.isASCII && $0.isHexDigit })
         {
-            self = .confirm(fingerprint)
+            self = .firstPin(fingerprint)
         } else {
-            self = .failure("未能读取有效的服务器证书指纹。")
+            self = .failure("无法验证服务器身份，请联系管理员。")
         }
     }
 }

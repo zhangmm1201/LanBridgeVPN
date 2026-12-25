@@ -56,19 +56,6 @@ import SwiftUI
                         to: URL(fileURLWithPath: CommandLine.arguments[1] + "/screen-\(idx).png"))
                 }
             }
-            client.certificateDraft = client.profile.pin
-            let pinView = NSHostingView(
-                rootView: CertificateSheet(c: client).background(Color(nsColor: .windowBackgroundColor)))
-            pinView.appearance = NSAppearance(named: .aqua)
-            window.contentView = pinView
-            window.setContentSize(pinView.fittingSize)
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
-            pinView.layoutSubtreeIfNeeded()
-            if let b = pinView.bitmapImageRepForCachingDisplay(in: pinView.bounds) {
-                pinView.cacheDisplay(in: pinView.bounds, to: b)
-                try! b.representation(using: .png, properties: [:])!.write(
-                    to: URL(fileURLWithPath: CommandLine.arguments[1] + "/certificate.png"))
-            }
             client.cancelEdit()
             client.profiles = list
             client.select(second)

@@ -30,6 +30,11 @@ foreach(var other in new [] {p with {Host="other.example.org"},p with {Port="444
     p with {Hub="other"},p with {Pin=""}})
     Check((kept with {Profile=other}).NeedsPassword(kept), "credential reuse across identities");
 Check(!(kept with {Profile=p with {Name="Renamed"}}).NeedsPassword(kept), "rename invalidated password");
+Check(kept.Edit(p with {Name="Renamed",Pin=""}, true).Target == kept.Target, "edit dropped the saved pin");
+Check(kept.Edit(p with {Port="8443"}, true).Profile.Pin == "", "new endpoint kept the pin");
+var system = kept with {Profile=p with {Pin=""}, SystemTrust=true};
+Check(system.Edit(p, true).SystemTrust && !system.Edit(p with {Host="new.example.org"}, true).SystemTrust,
+    "system trust not scoped to endpoint");
 Rejected(() => p.Request(""), "empty password");
 var password = " space / 中文 " + Guid.NewGuid() + " ";
 using(var request = JsonDocument.Parse(p.Request(password)))

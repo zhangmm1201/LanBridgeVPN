@@ -83,7 +83,7 @@ struct MainView: View {
         if c.transferring { return "正在处理配置文件…" }
         if c.accessingVault { return "正在访问本机钥匙串…" }
         if !c.error.isEmpty { return c.error }
-        if c.stage == .checking { return "正在检查服务器证书…" }
+        if c.stage == .checking { return "正在连接服务器…" }
         if c.stage == .auth { return "请在 macOS 窗口中授权系统 VPN。" }
         if c.stage == .connecting { return "正在登录并配置网络…" }
         if c.stage == .reconnecting { return "网络中断，正在尝试恢复内网连接…" }
@@ -104,7 +104,7 @@ struct MainView: View {
         }
         if c.profile.remembers { return "密码将保存到本机钥匙串。" }
         if !c.password.isEmpty { return "密码仅用于下一次连接，切换配置后清除。" }
-        return "密码可在连接时输入。证书会自动检查。"
+        return "密码可在连接时输入。"
     }
     var footer: some View {
         HStack(spacing: 10) {
@@ -149,14 +149,10 @@ struct MainView: View {
                 ? Color(red: 0.105, green: 0.126, blue: 0.133) : Color(red: 0.965, green: 0.973, blue: 0.973)
         )
         .tint(ink).accentColor(ink).ignoresSafeArea()
-        .sheet(item: Binding(get: { c.trustRequest }, set: { _ in })) { request in
-            TrustSheet(c: c, request: request).interactiveDismissDisabled()
-        }
         .sheet(isPresented: $c.askPassword) {
             PasswordPrompt(c: c).id(c.profile.id).interactiveDismissDisabled()
         }
         .sheet(item: $c.transfer) { draft in TransferSheet(c: c, draft: draft) }
-        .sheet(isPresented: $c.editingCertificate) { CertificateSheet(c: c).interactiveDismissDisabled() }
         .alert(
             "删除此配置？",
             isPresented: Binding(get: { removeTarget != nil }, set: { if !$0 { removeTarget = nil } }),

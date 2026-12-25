@@ -108,7 +108,7 @@ func checkMenu() throws {
     print("PASS: dynamic menu, status icons, delete, edit and export guards")
     try closeWindow()
     try click("办公")
-    try waitFor("quick connect") { c.stage == .online }
+    try waitFor("quick connect") { c.stage == .online && !c.accessingVault }
     try verify(
         c.profile.id == a.id && !window.isVisible && labels().contains("断开连接") && !labels().contains("实验室"),
         "online state")
@@ -139,15 +139,16 @@ func checkMenu() throws {
     c.profiles = [b]
     try closeWindow()
     try click("实验室")
-    try waitFor("show certificate sheet") {
-        window.isVisible && c.trustRequest != nil && window.attachedSheet != nil
+    try waitFor("first use should only ask for the password") {
+        window.isVisible && c.askPassword && window.attachedSheet != nil
     }
-    try verify(!c.askPassword && !labels().contains("实验室"), "trust prompt did not lock login")
-    c.resolveTrust(c.trustRequest!.id, accept: true)
-    try waitFor("post-trust password prompt") {
-        c.askPassword && window.attachedSheet != nil && c.profile.pin.count == 64
-    }
-    print("PASS: menu opens first-use certificate sheet before asking for a password")
+    try verify(c.profile == b && !labels().contains("实验室"), "saved identity before login")
+    c.submitPassword("A " + UUID().uuidString, remember: false)
+    try waitFor("first login") { c.stage == .online && !c.accessingVault && window.attachedSheet == nil }
+    try verify(c.profile.pin.count == 64, "first login did not save the server identity")
+    try click("断开连接")
+    try waitFor("disconnect first login") { !c.busy }
+    print("PASS: first use from menu only asks for the password, then connects automatically")
 }
 // A cold Rosetta launch may enter the run loop before the delegate creates its window.
 let launchObserver = NotificationCenter.default.addObserver(

@@ -12,14 +12,14 @@ import (
 	"time"
 )
 
-// The server must either pass system trust or match an explicitly approved pin.
+// The server must either pass system trust or match the profile's pin.
 type Options struct {
 	Server    string
 	PinSHA256 string
 	Timeout   time.Duration
 }
 
-var ErrPinMismatch = errors.New("服务器证书已更换，已停止连接。请向管理员核对新指纹。")
+var ErrPinMismatch = errors.New("服务器身份已变更，已停止连接。请联系管理员获取最新配置。")
 
 func Dial(ctx context.Context, opts Options) (*tls.Conn, error) {
 	if opts.Timeout == 0 {

@@ -35,11 +35,10 @@ internal sealed class Tunnel : ITunnel
     }
     public async Task<string?> CheckCertificate(Profile p, CancellationToken token)
     {
-        if (p.Pin != "") return null; // Pinned profiles are verified during the handshake itself.
         using var probe = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "LanBridgeService.exe"), "check-cert")
             { CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
               RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
-              StandardErrorEncoding = Encoding.UTF8 }) ?? throw new IOException("无法启动证书检查。");
+              StandardErrorEncoding = Encoding.UTF8 }) ?? throw new IOException("无法启动连接，请重试。");
         using var stop = token.Register(() => { try { if (!probe.HasExited) probe.Kill(); } catch (Exception) { } });
         await probe.StandardInput.WriteLineAsync(p.Server);
         probe.StandardInput.Close();
@@ -49,8 +48,9 @@ internal sealed class Tunnel : ITunnel
         string response = (await output).Trim();
         if (probe.ExitCode != 0) throw new IOException((await error).Trim());
         if (response == "SYSTEM") return null;
-        if (response.StartsWith("CONFIRM ", StringComparison.Ordinal) && response.Length == 72) return response[8..];
-        throw new IOException("无法验证服务器证书。");
+        if (response.StartsWith("PIN ", StringComparison.Ordinal) && response.Length == 68 &&
+            response.AsSpan(4).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0) return response[4..];
+        throw new IOException("无法验证服务器身份，请联系管理员。");
     }
     public async Task Run(Profile profile, string secret, Action<Link> online, Action reconnecting, CancellationToken token)
     {

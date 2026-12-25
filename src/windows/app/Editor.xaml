@@ -41,9 +41,7 @@
       <TextBlock Text="域名及其子域名使用内网 DNS，无需填写协议或星号。" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
       <TextBlock Text="网关" Style="{StaticResource FieldCaption}"/><TextBox x:Name="Gateway" AutomationProperties.Name="网关"/>
       <TextBlock Text="DNS 服务器" Style="{StaticResource FieldCaption}"/><TextBox x:Name="Dns" AutomationProperties.Name="DNS 服务器"/>
-      <TextBlock Text="网关和 DNS 留空时由 VPN 分配。" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
-      <TextBlock Text="证书指纹（SHA-256）" Style="{StaticResource FieldCaption}"/><TextBox x:Name="Pin" AutomationProperties.Name="证书指纹" TextChanged="IdentityChanged"/>
-      <TextBlock Text="留空时自动验证证书。更改前请与管理员核对。" Style="{StaticResource Muted}" Margin="0,4,0,6"/>
+      <TextBlock Text="网关和 DNS 留空时由 VPN 分配。" Style="{StaticResource Muted}" Margin="0,4,0,6"/>
      </StackPanel>
     </Expander>
    </StackPanel>

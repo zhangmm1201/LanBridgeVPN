@@ -18,7 +18,7 @@ func TestSelfSignedPreflight(t *testing.T) {
 	s := httptest.NewTLSServer(nil)
 	defer s.Close()
 	leaf := s.Certificate()
-	want := fmt.Sprintf("CONFIRM %x", sha256.Sum256(leaf.Raw))
+	want := fmt.Sprintf("PIN %x", sha256.Sum256(leaf.Raw))
 	result, err := checkCertificate(context.Background(), strings.TrimPrefix(s.URL, "https://"))
 	if err != nil || result != want {
 		t.Fatalf("wrong certificate challenge: %q %v", result, err)

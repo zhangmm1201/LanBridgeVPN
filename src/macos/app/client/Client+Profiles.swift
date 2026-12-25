@@ -7,7 +7,6 @@ extension Client {
         error = ""
         note = ""
         advancedOpen = false
-        candidate = ""
     }
     func select(_ p: Profile) {
         guard !locked, !editing, let item = profiles.first(where: { $0.id == p.id }) else { return }
@@ -105,7 +104,7 @@ extension Client {
             self.persist()
             if p.remembers { self.password = "" }
             self.note = p.remembers ? "配置已保存，密码存于本机钥匙串。" : forget ? "配置已保存，已删除钥匙串中的密码。" : "配置已保存。"
-            if firstSave { self.note = "配置已保存。点「连接」后将自动检查服务器证书。" }
+            if firstSave { self.note = "配置已保存。点「连接」即可使用。" }
             self.error = ""
         }
     }

@@ -76,15 +76,6 @@ func verifyTransfer() throws {
     c.edit(a)
     try check(!c.advancedOpen && c.canReuse, "existing profile must open in basic settings")
     c.advancedOpen = true
-    c.showCertificate()
-    try check(c.certificateDraft == a.pin && c.locked, "certificate draft opens without resetting the pin")
-    c.certificateDraft = "invalid"
-    c.finishCertificate(apply: true)
-    try check(
-        c.editingCertificate && !c.certificateError.isEmpty && c.profile == a, "invalid pin was applied")
-    c.finishCertificate(apply: false)
-    try check(
-        c.canReuse && c.profile == a && !c.changed, "cancelled certificate edits changed existing settings")
     c.profile.dns = "invalid"
     c.advancedOpen = false
     c.save()
@@ -100,14 +91,10 @@ func verifyTransfer() throws {
         try vault.get(a) == secret && c.ready && again.profiles == [a],
         "collapsed save lost the pin, DNS, gateway or credentials")
     c.edit(a)
-    c.advancedOpen = true
-    c.showCertificate()
-    let otherPin = String(repeating: "b", count: 64)
-    c.certificateDraft = otherPin
-    c.finishCertificate(apply: true)
-    try check(
-        c.profile.pin == otherPin && !c.canReuse && c.profiles == [a],
-        "new fingerprint reused old password or changed saved data")
+    c.profile.port = "8443"
+    try check(c.profile.pin.isEmpty && !c.canReuse && c.profiles == [a], "new server reused saved trust")
+    c.profile.port = a.port
+    try check(c.profile == a && c.canReuse, "restoring original endpoint dropped its identity")
     c.cancelEdit()
     c.edit()
     c.advancedOpen = true
@@ -117,7 +104,7 @@ func verifyTransfer() throws {
         "missing required basic fields must reopen basic settings")
     c.cancelEdit()
     print(
-        "PASS: hidden advanced settings, validation routing, certificate view/edit/cancel and complete collapsed save"
+        "PASS: hidden advanced settings, validation routing, saved server identity and complete collapsed save"
     )
     func preview(_ urls: [URL]) throws {
         c.prepareImport(urls)

@@ -48,9 +48,6 @@ struct TransferSheet: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Text(p.title).font(.system(size: 14, weight: .semibold))
-                                    if !p.pin.clean.isEmpty {
-                                        Text("含证书指纹").font(.caption).foregroundStyle(.secondary)
-                                    }
                                     if draft.renamed.contains(p.id) {
                                         Text("另存").font(.caption).foregroundStyle(Color.accentColor)
                                     }

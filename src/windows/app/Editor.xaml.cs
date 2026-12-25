@@ -16,12 +16,12 @@ public partial class Editor : Window
     {
         InitializeComponent(); this.prompt = prompt; original = copy ? null : source;
         var p = source?.Profile ?? Profile.Blank;
-        Result = original ?? new Entry(Guid.NewGuid(), p, false);
+        Result = original ?? new Entry(Guid.NewGuid(), p, false, source?.SystemTrust == true);
         Title = Heading.Text = prompt ? "输入 VPN 密码" : original == null ? "新增配置" : "编辑配置";
         Caption.Text = prompt ? p.Title + "  ·  " + p.User : copy ? "已复制账号和网络设置，请重新输入密码。" : "请按管理员提供的信息填写。";
         Label.Text = copy ? "" : p.Name; Host.Text = p.Host; Port.Text = p.Port; Hub.Text = p.Hub; User.Text = p.User;
         Networks.Text = p.InsideNetworks ?? ""; Domains.Text = p.InsideDomains ?? "";
-        Gateway.Text = p.Gateway; Dns.Text = p.Dns; Pin.Text = p.Pin;
+        Gateway.Text = p.Gateway; Dns.Text = p.Dns;
         Remember.IsChecked = original?.Remember == true;
         if (prompt)
         {
@@ -32,9 +32,13 @@ public partial class Editor : Window
         loaded = true; UpdateHints(); Deactivated += (_, _) => HideSecret();
         Loaded += (_, _) => { if (prompt) Secret.Focus(); else Host.Focus(); };
     }
-    Entry Draft() => new(Result.Id, new Profile(Label.Text.Trim(), Host.Text.Trim(), Port.Text.Trim(), Hub.Text.Trim(),
-        User.Text.Trim(), Profile.Fingerprint(Pin.Text), Gateway.Text.Trim(), Dns.Text.Trim(),
-        Networks.Text.Trim() == "" ? null : Networks.Text.Trim(), Domains.Text.Trim() == "" ? null : Domains.Text.Trim()), Remember.IsChecked == true);
+    Entry Draft()
+    {
+        var p = new Profile(Label.Text.Trim(), Host.Text.Trim(), Port.Text.Trim(), Hub.Text.Trim(),
+            User.Text.Trim(), Result.Profile.Pin, Gateway.Text.Trim(), Dns.Text.Trim(),
+            Networks.Text.Trim() == "" ? null : Networks.Text.Trim(), Domains.Text.Trim() == "" ? null : Domains.Text.Trim());
+        return Result.Edit(p, Remember.IsChecked == true);
+    }
     bool Reusable => !prompt && original?.Remember == true && Remember.IsChecked == true && original.Target == Draft().Target;
     void ShowAdvanced(object sender, RoutedEventArgs e) => Dispatcher.BeginInvoke(() => Advanced.BringIntoView());
     void ServerChanged(object sender, TextChangedEventArgs e)
@@ -46,7 +50,7 @@ public partial class Editor : Window
             if (i > 0 && (s.IndexOf(':') == i || s[i - 1] == ']') && (Port.Text == "" || Port.Text == s[(i + 1)..]) && ushort.TryParse(s[(i + 1)..], out _))
             { Port.Text = s[(i + 1)..]; Host.Text = s[..i]; }
         }
-        Pin.Clear(); IdentityChanged(sender, e);
+        IdentityChanged(sender, e);
     }
     void IdentityChanged(object sender, TextChangedEventArgs e)
     {
