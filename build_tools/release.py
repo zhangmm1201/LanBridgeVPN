@@ -1,5 +1,6 @@
 """Prepare a CI checkout or publish the complete set of versioned installers."""
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -41,6 +42,24 @@ def assets(release):
     return paths
 
 
+def update_manifest(tag, notes, files):
+    # Match the GitHub API fields consumed by both desktop clients.
+    installers = []
+    for path in files:
+        if path.suffix not in ('.dmg', '.exe'):
+            continue
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+        installers.append({'name': path.name, 'state': 'uploaded', 'size': path.stat().st_size,
+                           'digest': 'sha256:' + digest.hexdigest()})
+    manifest = DIST / 'update.json'
+    data = {'tag_name': tag, 'body': notes.read_text(encoding='utf-8').strip(), 'assets': installers}
+    manifest.write_text(json.dumps(data, ensure_ascii=False) + '\n', encoding='utf-8')
+    return manifest
+
+
 def publish(release, notes):
     repo = os.environ['GITHUB_REPOSITORY']
     commit = os.environ['GITHUB_SHA']
@@ -62,6 +81,7 @@ def publish(release, notes):
                 continue
             if previous > tuple(map(int, release.version.split('.'))):
                 latest = False
+    files.append(update_manifest(tag, notes, files))
     subprocess.run(['gh', 'release', 'create', tag, '--repo', repo, '--target', commit,
                     '--title', f'岚桥 VPN {release.version}', '--notes-file', notes,
                     '--latest' if latest else '--latest=false', *files], check=True)

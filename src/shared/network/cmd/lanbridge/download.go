@@ -14,6 +14,18 @@ import (
 	"time"
 )
 
+// Release manifests and installers use the same GitHub asset redirects.
+func assetRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > 4 || req.URL.Scheme != "https" || req.URL.User != nil {
+		return errRelease
+	}
+	switch req.URL.Host {
+	case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
+		return nil
+	}
+	return errRelease
+}
+
 // The desktop client supplies a private, empty working directory. Only publish
 // the final filename after both the length and the release digest match.
 func downloadUpdate(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -21,16 +33,7 @@ func downloadUpdate(ctx context.Context, in io.Reader, out io.Writer) error {
 	if json.NewDecoder(io.LimitReader(in, 8192)).Decode(&u) != nil || !u.valid(runtime.GOOS+"/"+runtime.GOARCH) {
 		return errRelease
 	}
-	client := http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 4 || req.URL.Scheme != "https" || req.URL.User != nil {
-			return errRelease
-		}
-		switch req.URL.Host {
-		case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
-			return nil
-		}
-		return errRelease
-	}}
+	client := http.Client{Timeout: 30 * time.Minute, CheckRedirect: assetRedirect}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.Download, nil)
 	if err != nil {
 		return err

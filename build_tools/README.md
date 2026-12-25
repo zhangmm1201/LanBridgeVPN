@@ -8,13 +8,15 @@
 
 1. 编辑 [config/release-notes.md](../config/release-notes.md)，替换为本次面向用户的更新说明。每项一行，使用 `- ` 开头，共 1–600 字。客户端按纯文本显示；无需在正文重复版本号。未改动此文件时会复用原文。
 2. 推送到 `main`。[Release 工作流](../.github/workflows/release.yml) 在 Intel Mac 上运行完整的 Intel 测试，交叉编译 Apple 芯片版，并检查两种 DMG 的挂载、签名和架构。Apple 芯片版的运行测试请在本机执行 `python3 -B build.py --platform macos --arch arm64 --test`。Windows 任务在 x64 主机上测试核心逻辑并分别打包 x64、ARM64。任一任务失败则不发布。其他分支和标签不会触发发布。
-3. 在 [Actions](https://github.com/zhangmm1201/LanBridgeVPN/actions/workflows/release.yml) 查看进度。工作流向 [Releases](https://github.com/zhangmm1201/LanBridgeVPN/releases) 上传四个安装包和公开配置模板。每个附件旁可查看 SHA-256 校验值。源码由 GitHub 根据版本标签自动提供（ZIP 和 tar.gz）。发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，只有该任务申请 `contents: write`。
+3. 在 [Actions](https://github.com/zhangmm1201/LanBridgeVPN/actions/workflows/release.yml) 查看进度。工作流向 [Releases](https://github.com/zhangmm1201/LanBridgeVPN/releases) 上传四个安装包、公开配置模板和自动生成的 `update.json`。每个附件旁可查看 SHA-256 校验值。源码由 GitHub 根据版本标签自动提供（ZIP 和 tar.gz）。发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，只有该任务申请 `contents: write`。
 
 `config/release.json` 中的 `version` 和 `buildNumber` 是起始版本与构建号。CI 将本工作流的运行序号减一，分别加到补丁号和构建号上。第 1 次是 `0.9.3`（20），第 2 次是 `0.9.4`（21）。失败会占用序号，重跑同一次任务不会再加一。无需手改版本或推标签。`minimumMacOS` 仅在兼容范围改变时调整。
 
 GitHub 提供的 `Source code` 保留标签提交中的起始版本。要在本机重建同一版本，解压后先在 `config/release.json` 中填入发布版本和对应构建号，再执行打包命令。例如，重建 `v0.9.5` 时填写 `"version": "0.9.5"` 和 `"buildNumber": 22`。
 
-客户端通过 GitHub 的公开 `releases/latest` 接口检查更新，仅比较正式版的三段数字版本号。更新说明来自发布正文，只有匹配当前架构的附件带有文件大小和 SHA-256 摘要时才提示下载。下载在普通用户进程中完成，校验通过后才能选择「立即更新」。Mac 验证镜像中的应用版本、标识和签名，等待旧进程退出后在同一卷交换应用；Windows 安装器等待客户端释放互斥量。检查不发送账号、VPN 配置或密码；不会静默安装。自动检查失败时不弹窗，可手动重试。
+客户端优先读取 `releases/latest/download/update.json`，避免同一出口 IP 的设备共用 GitHub API 匿名查询额度。附件不可用或无效时才尝试 GitHub 的公开 `releases/latest` 接口。两种来源共用校验逻辑，仅比较正式版的三段数字版本号。更新说明来自发布正文，只有匹配当前架构的附件带有文件大小和 SHA-256 摘要时才提示下载。
+
+下载在普通用户进程中完成，校验通过后才能选择「立即更新」。Mac 验证镜像中的应用版本、标识和签名，等待旧进程退出后在同一卷交换应用；Windows 安装器等待客户端释放互斥量。检查不发送账号、VPN 配置或密码；不会静默安装。自动检查失败时不弹窗，可手动重试。
 
 `config/example.json` 是公开模板，打包时只在 `dist/example.json` 不存在时复制一份。请把个人配置保存在源码目录之外。
 

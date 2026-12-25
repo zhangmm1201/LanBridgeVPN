@@ -57,7 +57,7 @@ final class UpdateController: ObservableObject {
             guard manual, let window, window.isVisible, window.attachedSheet == nil else { return }
             let alert = NSAlert()
             alert.messageText = result == nil ? "暂时无法检查更新" : "已是最新版本"
-            alert.informativeText = result == nil ? "请检查网络连接，稍后重试。" : "当前版本：\(current)"
+            alert.informativeText = result == nil ? "未能从 GitHub 获取版本信息，请稍后重试。" : "当前版本：\(current)"
             alert.addButton(withTitle: "好")
             alert.beginSheetModal(for: window)
         }

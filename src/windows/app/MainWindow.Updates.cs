@@ -56,7 +56,7 @@ public partial class MainWindow
         {
             if (result != null) pendingUpdate = null;
             if (manual && IsEnabled && IsVisible)
-                MessageBox.Show(this, result == null ? "暂时无法检查更新，请检查网络连接，稍后重试。" :
+                MessageBox.Show(this, result == null ? "未能从 GitHub 获取版本信息，请稍后重试。" :
                     $"已是最新版本。当前版本：{currentVersion}", "检查更新", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }

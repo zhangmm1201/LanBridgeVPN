@@ -116,30 +116,43 @@ func checkUpdate(ctx context.Context, in io.Reader, out io.Writer) error {
 	if !input.Scan() {
 		return errRelease
 	}
-	client := &http.Client{Timeout: 10 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+repository+"/releases/latest", nil)
+	current := input.Text()
+	if _, err := versionParts(current); err != nil {
+		return err
+	}
+	// Prefer the release attachment so clients behind one public IP do not
+	// consume a shared API quota. Keep both attempts within the desktop timeout.
+	client := &http.Client{Timeout: 6 * time.Second, CheckRedirect: assetRedirect}
+	info, err := fetchUpdate(ctx, client, "https://github.com/"+repository+"/releases/latest/download/update.json", current)
+	if err != nil && ctx.Err() == nil {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		info, err = fetchUpdate(ctx, client, "https://api.github.com/repos/"+repository+"/releases/latest", current)
+	}
 	if err != nil {
 		return err
+	}
+	return json.NewEncoder(out).Encode(info)
+}
+
+func fetchUpdate(ctx context.Context, client *http.Client, url, current string) (updateInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return updateInfo{}, err
 	}
 	req.Header.Set("User-Agent", "LanBridgeVPN")
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return updateInfo{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return errRelease
+		return updateInfo{}, errRelease
 	}
 	const limit = 512 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	var release githubRelease
 	if err != nil || len(data) > limit || json.Unmarshal(data, &release) != nil {
-		return errRelease
+		return updateInfo{}, errRelease
 	}
-	info, err := release.update(input.Text(), runtime.GOOS+"/"+runtime.GOARCH)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(out).Encode(info)
+	return release.update(current, runtime.GOOS+"/"+runtime.GOARCH)
 }

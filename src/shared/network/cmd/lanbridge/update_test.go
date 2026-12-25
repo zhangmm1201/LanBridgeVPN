@@ -5,11 +5,86 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+type releaseTransport func(*http.Request) (*http.Response, error)
+
+func (f releaseTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestCheckUpdateSources(t *testing.T) {
+	const manifest = "https://github.com/" + repository + "/releases/latest/download/update.json"
+	const asset = "https://release-assets.githubusercontent.com/test/update.json"
+	const api = "https://api.github.com/repos/" + repository + "/releases/latest"
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	url := releaseURL("0.9.8", platform)
+	digest := strings.Repeat("b", 64)
+	data := fmt.Sprintf(`{"tag_name":"v0.9.8","body":"更新说明","assets":[
+		{"name":%q,"state":"uploaded","size":123,"digest":"sha256:%s"}]}`, path.Base(url), digest)
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	for _, tc := range []struct {
+		name, current, location, body string
+		apiStatus                     int
+		wantAPI, wantErr              bool
+	}{
+		{"rate limited API", "0.9.7", asset, data, 403, false, false},
+		{"already current", "0.9.8", asset, data, 403, false, false},
+		{"legacy release", "0.9.7", "", "", 200, true, false},
+		{"invalid manifest", "0.9.7", asset, strings.Replace(data, digest, "bad", 1), 200, true, false},
+		{"untrusted redirect", "0.9.7", "https://example.org/update.json", data, 403, true, true},
+		{"both unavailable", "0.9.7", "", "", 403, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var usedAPI bool
+			http.DefaultTransport = releaseTransport(func(r *http.Request) (*http.Response, error) {
+				status, body := 200, ""
+				header := make(http.Header)
+				switch r.URL.String() {
+				case manifest:
+					status = 404
+					if tc.location != "" {
+						status = 302
+						header.Set("Location", tc.location)
+					}
+				case asset:
+					body = tc.body
+				case api:
+					usedAPI = true
+					status, body = tc.apiStatus, data
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+				}
+				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			var out bytes.Buffer
+			err := checkUpdate(t.Context(), strings.NewReader(tc.current+"\n"), &out)
+			if (err != nil) != tc.wantErr || usedAPI != tc.wantAPI {
+				t.Fatalf("API requested: %v, error: %v", usedAPI, err)
+			}
+			if tc.wantErr {
+				if out.Len() != 0 {
+					t.Fatal("failed check returned a version")
+				}
+				return
+			}
+			var got, want updateInfo
+			if tc.current == "0.9.7" {
+				want = updateInfo{Version: "0.9.8", Notes: "更新说明", Download: url, Size: 123, SHA256: digest}
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil || got != want {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
 
 func TestReleaseSelection(t *testing.T) {
 	var r githubRelease
