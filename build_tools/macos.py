@@ -1,4 +1,4 @@
-"""按架构分别构建岚桥 VPN 的 macOS 拖拽安装镜像。"""
+"""按架构分别构建岚桥 VPN 的 macOS 安装镜像。"""
 from pathlib import Path
 import tempfile
 
@@ -19,7 +19,7 @@ def package(go, arch, output, test, release):
         bundle(app, release)
         image = tmp / release.image_name(arch)
         create_dmg(stage, image)
-        mac = verify_dmg(image, tmp, arch)
+        mac = verify_dmg(image, tmp, arch, test=test)
         if test:
             from src.macos.tests.run import verify
             verify(go, go_env(arch, release), mac, tmp, arch, release.minimum_macos)

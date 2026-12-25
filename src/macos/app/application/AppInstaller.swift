@@ -66,10 +66,11 @@ enum AppInstaller {
         }
     }
 
-    static func handoff(_ staged: URL) throws {
+    static func handoff(_ staged: URL, launcher: URL? = nil) throws {
         let installer = Process()
         installer.executableURL = staged.appendingPathComponent("Contents/MacOS/LanBridgeVPN")
-        installer.arguments = ["--finish-update", String(getpid())]
+        installer.currentDirectoryURL = URL(fileURLWithPath: "/")
+        installer.arguments = launcher.map { ["--finish-install", $0.path] } ?? ["--finish-update", String(getpid())]
         do { try installer.run() } catch {
             try? fm.removeItem(at: staged.deletingLastPathComponent())
             throw error
@@ -101,7 +102,7 @@ enum AppInstaller {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private static func replace(_ staged: URL, target: URL, parentPID: pid_t?) throws {
+    private static func replace(_ staged: URL, target: URL, parentPID: pid_t?, image: InstallerImage?) throws {
         let existing = fm.fileExists(atPath: target.path)
         if existing {
             guard target.resolvingSymlinksInPath().path == target.path,
@@ -113,21 +114,25 @@ enum AppInstaller {
             let parent = running(target).filter { $0.processIdentifier == parentPID }
             _ = waitForExit(parent, timeout: 12)
         }
-        while !running(target).isEmpty {
-            guard confirm("请先退出正在运行的岚桥 VPN", "请先断开 VPN、保存编辑并关闭旧版的弹窗。点「退出并继续」后，安装程序会请求旧版正常退出。", action: "退出并继续") else {
+        // The user already approved replacement. Ask again only if normal quit
+        // is blocked, for example by unsaved changes in the old client.
+        while true {
+            let apps = running(target)
+            if apps.isEmpty { break }
+            for app in apps { app.terminate() }
+            if waitForExit(apps, timeout: 8) { continue }
+            guard confirm("旧版岚桥 VPN 尚未退出", "请在旧版中保存修改或关闭弹窗，再点「重试」。", action: "重试") else {
                 try? fm.trashItem(at: staged, resultingItemURL: nil)
                 rmdir(staged.deletingLastPathComponent().path)
                 return
             }
-            let apps = running(target)
-            for app in apps { app.terminate() }
-            _ = waitForExit(apps, timeout: 8)
         }
         try swapAndLaunch(staged, target: target, existing: existing) {
             try run("/usr/bin/open", ["-n", target.path])
         }
         if existing { try? fm.trashItem(at: staged, resultingItemURL: nil) }
         rmdir(staged.deletingLastPathComponent().path)
+        image?.eject()
     }
 
     static func swapAndLaunch(_ staged: URL, target: URL, existing: Bool, launch: () throws -> Void) throws {
@@ -151,26 +156,37 @@ enum AppInstaller {
     static func installIfNeeded() -> Bool {
         let source = Bundle.main.bundleURL.resolvingSymlinksInPath()
         let args = CommandLine.arguments
-        let finishing = args.count == 3 && args[1] == "--finish-update"
+        let finishing = args.count == 3 && (args[1] == "--finish-update" || args[1] == "--finish-install")
+        let installer = Bundle.main.bundleIdentifier == identifier + ".installer"
         let fromImage = (source.path.hasPrefix("/Volumes/") &&
             (try? source.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true)
             || source.path.contains("/AppTranslocation/")
-        guard finishing || fromImage else { return false }
+        guard finishing || installer || fromImage else { return false }
         NSApp.setActivationPolicy(.accessory)
         do {
             guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return true }
             if finishing {
                 let folder = source.deletingLastPathComponent()
-                guard folder.lastPathComponent.hasPrefix(prefix),
-                      UUID(uuidString: String(folder.lastPathComponent.dropFirst(prefix.count))) != nil,
-                      let pid = pid_t(args[2]), pid > 0 else { return true }
+                guard !installer, folder.lastPathComponent.hasPrefix(prefix),
+                      UUID(uuidString: String(folder.lastPathComponent.dropFirst(prefix.count))) != nil else { return true }
                 let target = folder.deletingLastPathComponent().appendingPathComponent(source.lastPathComponent)
-                try replace(source, target: target, parentPID: pid)
+                if args[1] == "--finish-update" {
+                    guard let pid = pid_t(args[2]), pid > 0 else { return true }
+                    try replace(source, target: target, parentPID: pid, image: nil)
+                } else {
+                    let image = InstallerImage.find(launcher: URL(fileURLWithPath: args[2]), client: source)
+                    try replace(source, target: target, parentPID: nil, image: image)
+                }
             } else {
                 let target = URL(fileURLWithPath: "/Applications").appendingPathComponent(appName)
-                guard confirm("安装岚桥 VPN \(version)？", "将安装到「应用程序」并打开。已有的配置会保留。", action: "安装") else { return true }
-                let staged = try stage(source, for: target, version: version)
-                try replace(staged, target: target, parentPID: nil)
+                let existing = fm.fileExists(atPath: target.path)
+                let message = existing
+                    ? "安装程序会退出旧版并打开新版。当前 VPN 连接将断开，已保存的配置会保留。"
+                    : "将安装到「应用程序」并打开。"
+                guard confirm("安装岚桥 VPN \(version)？", message, action: existing ? "覆盖安装" : "安装") else { return true }
+                let payload = installer ? source.appendingPathComponent("Contents/Helpers/" + appName) : source
+                let staged = try stage(payload, for: target, version: version)
+                try handoff(staged, launcher: source)
             }
         } catch {
             let alert = NSAlert()
