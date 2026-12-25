@@ -37,6 +37,7 @@ public partial class App : Application
         Paint("Edge", "#D6E1E1", "#39474B"); Paint("Accent", "#096D69", "#79DDD1");
         Paint("AccentInk", "#FFFFFF", "#102C2E"); Paint("Selected", "#E3F3EF", "#223E3D");
         Paint("Warn", "#AD3326", "#FF9B88");
+        Paint("Online", "#21A452", "#46D782"); Paint("Pending", "#C87416", "#FFB95E");
         Resources["Sky"] = new BitmapImage(new Uri("pack://application:,,,/" + (dark ? "Dusk" : "Dawn") + ".png"));
     }
     protected override void OnExit(ExitEventArgs e)

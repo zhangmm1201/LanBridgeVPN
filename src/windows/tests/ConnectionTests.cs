@@ -9,6 +9,7 @@ using LanBridge;
 internal sealed class ConnectionTests : ITunnel, IConnectionView
 {
     readonly List<Phase> phases = new();
+    readonly List<ConnectionDetails?> details = new();
     int saved, prompts, probes;
     string? discovered = new string('a', 64);
     Entry? committed;
@@ -28,6 +29,10 @@ internal sealed class ConnectionTests : ITunnel, IConnectionView
             Phase.Checking, Phase.Connecting, Phase.Online, Phase.Reconnecting, Phase.Online, Phase.Stopping, Phase.Idle }))
             throw new Exception("unexpected reconnect sequence: " + string.Join(", ", phases));
         if (committed?.Profile.Pin != discovered || probes != 1) throw new Exception("first-use identity was not saved");
+        var first = new ConnectionDetails(sample.Profile.Title, sample.Profile.Server, "10.2.0.5/24  ·  dev1", "10.2.0.1", "10.2.0.53");
+        var second = new ConnectionDetails(sample.Profile.Title, sample.Profile.Server, "10.2.0.6/24  ·  dev2", "—", "使用本地解析");
+        if (!details.SequenceEqual(new ConnectionDetails?[] { null, null, first, null, second, second, null }))
+            throw new Exception("missing or stale connection details during connect, reconnect or disconnect");
         cancelLogin = true;
         await coordinator.Connect(unpinned, "");
         if (saved != 1 || prompts != 2 || coordinator.Busy) throw new Exception("cancel saved a new identity");
@@ -57,10 +62,11 @@ internal sealed class ConnectionTests : ITunnel, IConnectionView
     {
         if (error) throw new Exception(message);
         phases.Add(phase);
+        details.Add(coordinator.Details);
     }
     public Task Run(Profile profile, string password, Action<Link> connected, Action reconnecting, CancellationToken token)
     {
-        connected(new Link("dev1", "10.2.0.5/24", "", ""));
+        connected(new Link("dev1", "10.2.0.5/24", "10.2.0.1", "10.2.0.53"));
         reconnecting();
         connected(new Link("dev2", "10.2.0.6/24", "", ""));
         coordinator.Stop();

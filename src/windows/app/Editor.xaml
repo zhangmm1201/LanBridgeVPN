@@ -26,11 +26,15 @@
     <TextBlock Text="密码" Style="{StaticResource FieldCaption}"/>
     <DockPanel LastChildFill="True">
      <CheckBox DockPanel.Dock="Right" x:Name="Remember" Content="记住密码" Margin="12,0,0,0" VerticalAlignment="Center" Checked="RememberChanged" Unchecked="RememberChanged"/>
-     <Button DockPanel.Dock="Right" x:Name="Eye" Click="ToggleEye" Content="&#xE890;" FontFamily="Segoe Fluent Icons" ToolTip="显示密码" Padding="11,4" Margin="5,0,0,0"/>
+     <Button DockPanel.Dock="Right" x:Name="Eye" Click="ToggleEye" Content="&#xE890;" FontFamily="Segoe Fluent Icons" ToolTip="显示密码"
+             AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" Padding="11,4" Margin="5,0,0,0"/>
      <Grid>
-      <PasswordBox x:Name="Secret" PasswordChanged="PasswordChanged" AutomationProperties.Name="VPN 密码"/>
-      <TextBlock x:Name="Saved" Text="••••••••   已保存" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0" VerticalAlignment="Center" Foreground="{DynamicResource Hint}"/>
-      <TextBox x:Name="VisiblePassword" Visibility="Collapsed" IsReadOnly="True" AutomationProperties.Name="显示密码"/>
+      <Grid x:Name="MaskedPassword">
+       <PasswordBox x:Name="Secret" PasswordChanged="PasswordChanged" AutomationProperties.Name="VPN 密码"/>
+       <TextBlock x:Name="Saved" Text="••••••••   已保存" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0" VerticalAlignment="Center" Foreground="{DynamicResource Hint}"/>
+      </Grid>
+      <TextBox x:Name="VisiblePassword" Visibility="Collapsed" IsReadOnly="True" IsUndoEnabled="False"
+               TextChanged="VisiblePasswordChanged" AutomationProperties.Name="显示密码"/>
      </Grid>
     </DockPanel>
     <Expander x:Name="Advanced" Header="高级设置" Margin="0,15,0,0" HorizontalContentAlignment="Stretch" Expanded="ShowAdvanced">

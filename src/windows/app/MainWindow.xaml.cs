@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
@@ -17,6 +19,8 @@ public partial class MainWindow : Window, IConnectionView
     readonly Forms.NotifyIcon tray;
     Entry? Selected => Profiles.SelectedItem as Entry;
     readonly ConnectionCoordinator connection;
+    readonly DispatcherTimer durationTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly Stopwatch duration = new();
     bool busy => connection.Busy;
     bool online => connection.State == Phase.Online;
     bool exiting;
@@ -27,6 +31,8 @@ public partial class MainWindow : Window, IConnectionView
         InitializeComponent();
         tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Visible = true };
         tray.DoubleClick += (_, _) => Reveal();
+        durationTimer.Tick += (_, _) => ShowDuration();
+        IsVisibleChanged += (_, _) => UpdateTimer();
         Closing += OnClose;
         Refresh(null);
         StartUpdates();
@@ -62,7 +68,19 @@ public partial class MainWindow : Window, IConnectionView
     void State(string value)
     {
         Status.Text = value; Profiles.IsEnabled = Tools.IsEnabled = !busy;
-        Dot.SetResourceReference(ShapeFill, online ? "Accent" : "Hint");
+        var details = connection.Details;
+        ProfileHeader.Visibility = ProfileList.Visibility = details == null ? Visibility.Visible : Visibility.Collapsed;
+        Connected.DataContext = details;
+        Connected.Visibility = details == null ? Visibility.Collapsed : Visibility.Visible;
+        Dot.SetResourceReference(ShapeFill, online ? "Online" : busy ? "Pending" : "Hint");
+        if (online && !duration.IsRunning)
+        {
+            duration.Restart();
+            Connected.ScrollToTop();
+        }
+        if (!online) duration.Reset();
+        StatusDetail.Text = busy ? "" : "·  SoftEther";
+        UpdateTimer();
         ConnectButton.Content = busy ? online ? "断开连接" : "取消" : "连接";
         ConnectButton.IsEnabled = connection.State != Phase.Stopping && Selected != null;
         tray.Text = "岚桥 VPN · " + value;
@@ -81,6 +99,18 @@ public partial class MainWindow : Window, IConnectionView
         menu.Items.Add("退出", null, (_, _) => Exit());
         var previous = tray.ContextMenuStrip; tray.ContextMenuStrip = menu;
         if (previous != null) Dispatcher.BeginInvoke(previous.Dispose);
+    }
+    void UpdateTimer()
+    {
+        durationTimer.IsEnabled = online && IsVisible;
+        if (durationTimer.IsEnabled) ShowDuration();
+    }
+    void ShowDuration()
+    {
+        var elapsed = duration.Elapsed;
+        StatusDetail.Text = elapsed.TotalHours >= 1
+            ? $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
+            : $"{elapsed.Minutes}:{elapsed.Seconds:00}";
     }
     static readonly DependencyProperty ShapeFill = System.Windows.Shapes.Shape.FillProperty;
     void Selection(object sender, SelectionChangedEventArgs e)

@@ -5,7 +5,7 @@
   <StackPanel Margin="30,28,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
    <TextBlock Text="岚桥 VPN" FontSize="30" FontWeight="SemiBold"/>
    <StackPanel Orientation="Horizontal" Margin="1,10,0,0"><Ellipse x:Name="Dot" Width="9" Height="9" Fill="{DynamicResource Hint}" Margin="0,0,8,0"/>
-    <TextBlock x:Name="Status" Text="未连接"/><TextBlock Text="  ·  仅内网" Opacity="0.8"/></StackPanel>
+    <TextBlock x:Name="Status" Text="未连接"/><TextBlock x:Name="StatusDetail" Margin="8,0,0,0" Opacity="0.8" Typography.NumeralAlignment="Tabular"/></StackPanel>
   </StackPanel>
   <Border x:Name="UpdateBadge" Visibility="Collapsed" Background="{DynamicResource Card}" CornerRadius="18" Padding="12,2,4,2"
           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,30,24,0">
@@ -15,14 +15,14 @@
     <Button x:Name="UpdateAction" Click="UpdateClick" Padding="10,4" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
    </StackPanel>
   </Border>
-  <Grid Grid.Row="1" Margin="26,20,22,14">
+  <Grid x:Name="ProfileHeader" Grid.Row="1" Margin="26,20,22,14">
    <TextBlock Text="我的配置" FontSize="18" VerticalAlignment="Center" FontWeight="SemiBold"/>
    <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Right">
     <Button Click="Import" Content="导入"/><Button x:Name="ExportButton" Click="Export" Content="导出全部"/>
     <Button Click="Add" Content="＋ 新增配置"/>
    </StackPanel>
   </Grid>
-  <Grid Grid.Row="2" Margin="26,0">
+  <Grid x:Name="ProfileList" Grid.Row="2" Margin="26,0">
    <ListBox x:Name="Profiles" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Selection" MouseDoubleClick="EditSelection" HorizontalContentAlignment="Stretch" AutomationProperties.Name="VPN 配置列表">
     <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
@@ -53,6 +53,54 @@
     <TextBlock Style="{StaticResource Muted}" Text="新增配置，或导入另一台设备导出的 JSON 文件。"/>
    </StackPanel>
   </Grid>
+  <ScrollViewer x:Name="Connected" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled" Padding="26,4,26,0">
+   <ScrollViewer.Resources>
+    <Style TargetType="HeaderedContentControl">
+     <Setter Property="Focusable" Value="False"/>
+     <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="HeaderedContentControl">
+       <DockPanel Height="48" VerticalAlignment="Center">
+        <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons" FontSize="16" Foreground="{DynamicResource Accent}" Width="30" VerticalAlignment="Center"/>
+        <TextBlock Text="{TemplateBinding Header}" FontWeight="Medium" Width="98" VerticalAlignment="Center"/>
+        <TextBox Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}" IsReadOnly="True"
+                 AutomationProperties.Name="{TemplateBinding Header}" ToolTip="{TemplateBinding Content}" VerticalAlignment="Center"
+                 Foreground="{DynamicResource Ink}" Background="Transparent" BorderThickness="0" Padding="0"/>
+       </DockPanel>
+      </ControlTemplate>
+     </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="DetailCard" TargetType="Border">
+     <Setter Property="Background" Value="{DynamicResource Card}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+     <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="16,0"/>
+    </Style>
+   </ScrollViewer.Resources>
+   <StackPanel>
+    <DockPanel Height="48" Margin="0,0,0,12">
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+      <TextBlock Text="&#xE889;" FontFamily="Segoe Fluent Icons" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+      <TextBlock Text="系统 VPN" Foreground="{DynamicResource Accent}"/>
+     </StackPanel>
+     <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Border Style="{StaticResource DetailCard}">
+     <StackPanel>
+      <HeaderedContentControl Tag="&#xEDA2;" Header="服务器" Content="{Binding Server}"/>
+      <Rectangle Height="1" Fill="{DynamicResource Edge}"/>
+      <HeaderedContentControl Tag="&#xE839;" Header="内网地址" Content="{Binding Address}"/>
+      <Rectangle Height="1" Fill="{DynamicResource Edge}"/>
+      <HeaderedContentControl Tag="&#xE8AB;" Header="网关" Content="{Binding Gateway}"/>
+     </StackPanel>
+    </Border>
+    <Border Style="{StaticResource DetailCard}" Margin="0,12,0,0">
+     <StackPanel>
+      <HeaderedContentControl Tag="&#xE774;" Header="连接模式" Content="仅内网 · 其他流量走本地网络"/>
+      <Rectangle Height="1" Fill="{DynamicResource Edge}"/>
+      <HeaderedContentControl Tag="&#xEDA3;" Header="内网 DNS" Content="{Binding Dns}"/>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+  </ScrollViewer>
   <Border Grid.Row="3" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1,0,0" Margin="26,12,26,0" Padding="0,17,0,20">
    <DockPanel><Button x:Name="ConnectButton" Content="连接" Click="Connect" DockPanel.Dock="Right" Margin="12,0,0,0" Style="{StaticResource Primary}" IsDefault="True" VerticalAlignment="Center"/>
     <TextBlock x:Name="Hint" Style="{StaticResource Muted}" VerticalAlignment="Center" MaxHeight="83" TextTrimming="CharacterEllipsis"/></DockPanel>

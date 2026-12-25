@@ -58,6 +58,13 @@ public partial class Editor : Window
         HideSecret(); Secret.Clear(); UpdateHints();
     }
     void PasswordChanged(object sender, RoutedEventArgs e) { if (loaded) UpdateHints(); }
+    void VisiblePasswordChanged(object sender, TextChangedEventArgs e)
+    {
+        // Only a typed password is editable. A saved preview never becomes a replacement.
+        if (VisiblePassword.Visibility != Visibility.Visible || VisiblePassword.IsReadOnly) return;
+        Secret.Password = VisiblePassword.Text;
+        if (VisiblePassword.Text.Length == 0) { HideSecret(); Secret.Focus(); }
+    }
     void RememberChanged(object sender, RoutedEventArgs e) { if (loaded) { HideSecret(); UpdateHints(); } }
     void UpdateHints()
     {
@@ -73,20 +80,29 @@ public partial class Editor : Window
     void Fail(string reason) { Feedback.SetResourceReference(ForegroundProperty, "Warn"); Feedback.Text = reason; }
     void HideSecret()
     {
-        VisiblePassword.Clear(); VisiblePassword.Visibility = Visibility.Collapsed;
+        VisiblePassword.Visibility = Visibility.Collapsed;
+        VisiblePassword.Clear();
+        MaskedPassword.Visibility = Visibility.Visible;
         Eye.Content = "\uE890"; Eye.ToolTip = "显示密码";
     }
     void ToggleEye(object sender, RoutedEventArgs e)
     {
-        if (VisiblePassword.Visibility == Visibility.Visible) { HideSecret(); return; }
+        if (VisiblePassword.Visibility == Visibility.Visible) { HideSecret(); Secret.Focus(); return; }
         try
         {
-            var value = Secret.Password.Length > 0 ? Secret.Password : Reusable ? Credentials.Get(original!) : null;
+            var draft = Secret.Password;
+            bool saved = draft.Length == 0 && Reusable;
+            var value = saved ? Credentials.Get(original!) : draft;
             if (string.IsNullOrEmpty(value)) { Fail("密码已被移除，请重新输入。"); return; }
-            VisiblePassword.Text = value; VisiblePassword.Visibility = Visibility.Visible;
+            VisiblePassword.IsReadOnly = saved;
+            VisiblePassword.Text = value;
+            MaskedPassword.Visibility = Visibility.Collapsed;
+            VisiblePassword.Visibility = Visibility.Visible;
             Eye.Content = "\uED1A"; Eye.ToolTip = "隐藏密码";
+            VisiblePassword.Focus();
+            if (!saved) VisiblePassword.CaretIndex = value.Length;
         }
-        catch (Exception ex) { Fail(ex.Message); }
+        catch (Exception ex) { HideSecret(); Fail(ex.Message); }
     }
     void Save(object sender, RoutedEventArgs e)
     {

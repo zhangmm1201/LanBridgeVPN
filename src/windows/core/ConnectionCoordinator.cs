@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 namespace LanBridge;
 
 internal sealed record Link(string Device, string Address, string Gateway, string Dns);
+internal sealed record ConnectionDetails(string Title, string Server, string Address, string Gateway, string Dns);
 internal enum Phase { Idle, Checking, Connecting, Online, Reconnecting, Stopping }
 
 internal interface ITunnel
@@ -26,10 +27,12 @@ internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view
 {
     CancellationTokenSource? active;
     public Phase State { get; private set; }
+    public ConnectionDetails? Details { get; private set; }
     public bool Busy => active != null;
 
     void Report(Phase state, string message, bool error = false)
     {
+        if (state is Phase.Idle or Phase.Reconnecting) Details = null;
         State = state;
         view.UpdateConnection(state, message, error);
     }
@@ -74,7 +77,11 @@ internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view
             string toSave = pending && current.Remember ? password : "";
             var running = tunnel.Run(current.Profile, password, link => {
                 if (token.IsCancellationRequested) return;
-                Report(Phase.Online, $"{current.Profile.Title}  ·  内网地址 {link.Address}\n公网流量继续使用本地网络。");
+                Details = new ConnectionDetails(current.Profile.Title, current.Profile.Server,
+                    string.IsNullOrEmpty(link.Device) ? link.Address : $"{link.Address}  ·  {link.Device}",
+                    string.IsNullOrEmpty(link.Gateway) ? "—" : link.Gateway,
+                    string.IsNullOrEmpty(link.Dns) ? "使用本地解析" : link.Dns);
+                Report(Phase.Online, "关闭窗口后，VPN 会在系统托盘继续运行。");
                 if (!pending) return;
                 pending = false;
                 try { commit(current, toSave); }
