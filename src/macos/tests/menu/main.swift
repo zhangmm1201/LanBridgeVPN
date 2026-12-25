@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 let domain = "local.lanbridge.menu.test." + UUID().uuidString
 let settings = UserDefaults(suiteName: domain)!
@@ -57,7 +58,17 @@ func checkMenu() throws {
         actions.contains { $0.title == "下载更新" }, "release notes or download missing")
     actions.first { $0.title == "稍后" }?.performClick(nil)
     try waitFor("update sheet did not close") { window.attachedSheet == nil }
-    print("PASS: new version, release notes, download action and deferred update")
+    updates.check(manual: true)
+    try waitFor("reopen update sheet") { window.attachedSheet != nil }
+    let download = views(window.attachedSheet!.contentView!).compactMap { $0 as? NSButton }
+    var states = [UpdateController.Phase]()
+    let observation = updates.$phase.sink { states.append($0) }
+    download.first { $0.title == "下载更新" }?.performClick(nil)
+    try waitFor("download did not finish") { window.attachedSheet == nil && updates.phase == .ready }
+    try verify(states.contains(.downloading(53)), "missing progress from helper")
+    observation.cancel()
+    updates.cancel()
+    print("PASS: release notes, defer, dismiss on download, progress and install readiness")
     try closeWindow()
     try click("新增配置…")
     try verify(window.isVisible && c.editing && !labels().contains("新增配置…"), "new from menu")

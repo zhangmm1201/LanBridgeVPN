@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainView: View {
     @ObservedObject var c: Client
+    @ObservedObject var updates: UpdateController
     @Environment(\.colorScheme) var theme
     @State private var removeTarget: Profile?
     @State private var discardAsk = false
@@ -133,6 +134,9 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             headline
+                .overlay(alignment: .topTrailing) {
+                    UpdateBadge(updates: updates, client: c).padding(.top, 30).padding(.trailing, 22)
+                }
             VStack(spacing: 0) {
                 if let link = c.link {
                     connected(link)

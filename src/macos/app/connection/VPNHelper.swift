@@ -17,8 +17,9 @@ struct VPNHelper {
         }
     }
 
-    struct Update: Decodable {
-        let version, notes, download: String
+    struct Update: Codable {
+        let version, notes, download, sha256: String
+        let size: Int64
     }
 
     func checkUpdate(current: String) throws -> Update {

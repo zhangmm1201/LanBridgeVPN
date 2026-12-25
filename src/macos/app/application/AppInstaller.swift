@@ -1,0 +1,183 @@
+import AppKit
+import CryptoKit
+
+/// The new copy runs the last step from a sibling directory, outside the old bundle.
+/// Never write into a running application or launch the replacement before it is complete.
+enum AppInstaller {
+    static private(set) var handedOff = false
+    private static let fm = FileManager.default
+    private static let prefix = ".LanBridgeUpdate-"
+    private static let identifier = "local.lanbridge.vpn"
+    private static let appName = "岚桥 VPN.app"
+    private struct Failure: LocalizedError {
+        let message: String
+        init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
+    }
+
+    private static func run(_ binary: String, _ arguments: [String]) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: binary)
+        p.arguments = arguments
+        p.standardInput = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        if p.terminationStatus != 0 { throw Failure("安装包验证或复制失败，请重新下载。") }
+    }
+
+    private static func verify(_ app: URL, version: String) throws {
+        guard app.resolvingSymlinksInPath().path == app.standardizedFileURL.path,
+              let bundle = Bundle(url: app), bundle.bundleIdentifier == identifier,
+              bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version,
+              bundle.executableURL?.lastPathComponent == "LanBridgeVPN",
+              fm.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/lanbridge").path)
+        else { throw Failure("安装包与岚桥 VPN 或目标版本不符，请重新下载。") }
+        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+    }
+
+    static func prepare(folder: URL, update: VPNHelper.Update, target: URL = Bundle.main.bundleURL) throws -> URL {
+        let image = folder.appendingPathComponent("Update.dmg")
+        let data = try Data(contentsOf: image, options: .mappedIfSafe)
+        guard data.count == update.size,
+              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == update.sha256.lowercased()
+        else { throw Failure("下载文件已损坏，请重新下载。") }
+        let mount = folder.appendingPathComponent("mounted")
+        try fm.createDirectory(at: mount, withIntermediateDirectories: false)
+        try run("/usr/bin/hdiutil", ["attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount.path, image.path])
+        defer { try? run("/usr/bin/hdiutil", ["detach", "-quiet", mount.path]) }
+        return try stage(mount.appendingPathComponent(appName), for: target, version: update.version)
+    }
+
+    private static func stage(_ source: URL, for target: URL, version: String) throws -> URL {
+        let parent = target.deletingLastPathComponent().resolvingSymlinksInPath()
+        guard fm.isWritableFile(atPath: parent.path) else {
+            throw Failure("没有安装目录的写入权限。请退出岚桥 VPN 后，在访达中手动安装。")
+        }
+        let dir = parent.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
+        let staged = dir.appendingPathComponent(target.lastPathComponent, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            try run("/usr/bin/ditto", [source.path, staged.path])
+            try verify(staged, version: version)
+            return staged
+        } catch {
+            try? fm.removeItem(at: dir)
+            throw error
+        }
+    }
+
+    static func handoff(_ staged: URL) throws {
+        let installer = Process()
+        installer.executableURL = staged.appendingPathComponent("Contents/MacOS/LanBridgeVPN")
+        installer.arguments = ["--finish-update", String(getpid())]
+        do { try installer.run() } catch {
+            try? fm.removeItem(at: staged.deletingLastPathComponent())
+            throw error
+        }
+        handedOff = true
+    }
+
+    private static func waitForExit(_ apps: [NSRunningApplication], timeout: TimeInterval) -> Bool {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while apps.contains(where: { !$0.isTerminated }) && Date() < end {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        return apps.allSatisfy(\.isTerminated)
+    }
+
+    private static func running(_ target: URL) -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
+            $0.processIdentifier != getpid() && $0.bundleURL?.resolvingSymlinksInPath().path == target.path
+        }
+    }
+
+    private static func confirm(_ title: String, _ message: String, action: String) -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private static func replace(_ staged: URL, target: URL, parentPID: pid_t?) throws {
+        let existing = fm.fileExists(atPath: target.path)
+        if existing {
+            guard target.resolvingSymlinksInPath().path == target.path,
+                  Bundle(url: target)?.bundleIdentifier == identifier else {
+                throw Failure("安装位置已有其他应用，请检查应用程序文件夹。")
+            }
+        }
+        if let parentPID {
+            let parent = running(target).filter { $0.processIdentifier == parentPID }
+            _ = waitForExit(parent, timeout: 12)
+        }
+        while !running(target).isEmpty {
+            guard confirm("请先退出正在运行的岚桥 VPN", "请先断开 VPN、保存编辑并关闭旧版的弹窗。点「退出并继续」后，安装程序会请求旧版正常退出。", action: "退出并继续") else {
+                try? fm.trashItem(at: staged, resultingItemURL: nil)
+                rmdir(staged.deletingLastPathComponent().path)
+                return
+            }
+            let apps = running(target)
+            for app in apps { app.terminate() }
+            _ = waitForExit(apps, timeout: 8)
+        }
+        try swapAndLaunch(staged, target: target, existing: existing) {
+            try run("/usr/bin/open", ["-n", target.path])
+        }
+        if existing { try? fm.trashItem(at: staged, resultingItemURL: nil) }
+        rmdir(staged.deletingLastPathComponent().path)
+    }
+
+    static func swapAndLaunch(_ staged: URL, target: URL, existing: Bool, launch: () throws -> Void) throws {
+        if existing {
+            guard renamex_np(staged.path, target.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw Failure("未能替换应用，旧版已保留。请检查安装目录的写入权限。")
+            }
+        } else {
+            try fm.moveItem(at: staged, to: target)
+        }
+        do {
+            try launch()
+        } catch {
+            if existing && renamex_np(staged.path, target.path, UInt32(RENAME_SWAP)) == 0 {
+                throw Failure("新版无法启动，已恢复旧版。")
+            }
+            throw Failure("未能自动打开，请从「应用程序」中启动岚桥 VPN。")
+        }
+    }
+
+    static func installIfNeeded() -> Bool {
+        let source = Bundle.main.bundleURL.resolvingSymlinksInPath()
+        let args = CommandLine.arguments
+        let finishing = args.count == 3 && args[1] == "--finish-update"
+        let fromImage = (source.path.hasPrefix("/Volumes/") &&
+            (try? source.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true)
+            || source.path.contains("/AppTranslocation/")
+        guard finishing || fromImage else { return false }
+        NSApp.setActivationPolicy(.accessory)
+        do {
+            guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return true }
+            if finishing {
+                let folder = source.deletingLastPathComponent()
+                guard folder.lastPathComponent.hasPrefix(prefix),
+                      UUID(uuidString: String(folder.lastPathComponent.dropFirst(prefix.count))) != nil,
+                      let pid = pid_t(args[2]), pid > 0 else { return true }
+                let target = folder.deletingLastPathComponent().appendingPathComponent(source.lastPathComponent)
+                try replace(source, target: target, parentPID: pid)
+            } else {
+                let target = URL(fileURLWithPath: "/Applications").appendingPathComponent(appName)
+                guard confirm("安装岚桥 VPN \(version)？", "将安装到「应用程序」并打开。已有的配置会保留。", action: "安装") else { return true }
+                let staged = try stage(source, for: target, version: version)
+                try replace(staged, target: target, parentPID: nil)
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "安装未完成"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        return true
+    }
+}

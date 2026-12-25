@@ -43,6 +43,7 @@ final class Client: ObservableObject {
     }
     var returnSelection: UUID?
     @Published var accessingVault = false
+    @Published var installingUpdate = false
     @Published var transfer: Transfer?
     @Published var transferring = false
     private let profileStore: ProfileStore
@@ -74,7 +75,7 @@ final class Client: ObservableObject {
         do { try profileStore.save(profiles) } catch { self.error = "无法保存配置：" + error.localizedDescription }
     }
     var locked: Bool {
-        busy || accessingVault || askPassword || transferring || transfer != nil
+        busy || accessingVault || askPassword || transferring || transfer != nil || installingUpdate
     }
     var ready: Bool { !locked && !editing && original == profile }
     var changed: Bool { editing && (profile != (original ?? Profile(id: profile.id)) || !password.isEmpty) }

@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         w.isReleasedWhenClosed = false
         w.isMovableByWindowBackground = true
         w.delegate = self
-        let host = NSHostingView(rootView: MainView(c: client))
+        let host = NSHostingView(rootView: MainView(c: client, updates: updates))
         host.sizingOptions = []
         w.contentView = host
         w.setContentSize(NSSize(width: 560, height: 550))
@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             refresh(client.stage)
             show()
+            updates.client = client
             updates.start(window: w) { [weak self] in
                 guard let self else { return false }
                 return !client.editing && (canStart || client.stage == .online)
@@ -178,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if client.installingUpdate && !AppInstaller.handedOff { return .terminateCancel }
         if client.changed {
             show()
             let alert = NSAlert()
@@ -189,5 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         return .terminateNow
     }
-    func applicationWillTerminate(_ n: Notification) { client.stop() }
+    func applicationWillTerminate(_ n: Notification) {
+        updates.cancel()
+        client.stop()
+    }
 }

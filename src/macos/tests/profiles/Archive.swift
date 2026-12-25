@@ -151,3 +151,29 @@ func verifyTransfer() throws {
     }
     print("PASS: invalid gateways, corrupt, oversized and unsupported files leave settings intact")
 }
+
+func verifyAppSwap() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let installed = root.appendingPathComponent("应用程序/岚桥 VPN.app")
+    let staged = root.appendingPathComponent("准备更新/岚桥 VPN.app")
+    for (url, version) in [(installed, "old"), (staged, "new")] {
+        try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        try Data(version.utf8).write(to: url.appendingPathComponent("version"))
+    }
+    func version(_ url: URL) throws -> String {
+        try String(contentsOf: url.appendingPathComponent("version"), encoding: .utf8)
+    }
+    var attempted = false
+    do {
+        try AppInstaller.swapAndLaunch(staged, target: installed, existing: true) {
+            attempted = try version(installed) == "new"
+            throw TestFailure("simulated launch error")
+        }
+    } catch { /* A failed launch must restore the original. */ }
+    try check(try attempted && version(installed) == "old" && version(staged) == "new", "failed rollback")
+    try AppInstaller.swapAndLaunch(staged, target: installed, existing: true) {}
+    try check(try version(installed) == "new" && version(staged) == "old", "failed replacement")
+    print("PASS: staged application replacement and rollback on launch failure")
+}

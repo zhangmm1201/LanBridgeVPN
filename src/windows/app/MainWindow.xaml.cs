@@ -41,6 +41,7 @@ public partial class MainWindow : Window, IConnectionView
     {
         if (!IsEnabled) return;
         exiting = true;
+        download?.Cancel();
         if (busy) { Stop(); return; }
         tray.Visible = false; tray.Dispose(); Application.Current.Shutdown();
     }

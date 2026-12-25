@@ -1,6 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 !include "x64.nsh"
 !ifndef ARCH
   !error "ARCH must be x64 or arm64"
@@ -53,10 +54,23 @@ VIAddVersionKey "LegalCopyright" "LanBridge VPN · See bundled licenses"
   SetShellVarContext all
   ReadRegStr $OldDir HKLM "${UNKEY}" "InstallLocation"
   ReadRegStr $OldVersion HKLM "${UNKEY}" "DisplayVersion"
+  ; A client-initiated update starts setup before exiting so that declining
+  ; UAC leaves the existing client usable. Wait for its mutex to disappear.
+  StrCpy $1 0
+  ${GetParameters} $2
+  ${If} $2 == "/UPDATE"
+    StrCpy $1 100
+  ${EndIf}
+  waitForClient:
   System::Call 'kernel32::OpenMutexW(i 0x100000,i 0,w "Local\LanBridgeVPN.Window")p.r0'
   ${If} $0 != 0
     System::Call 'kernel32::CloseHandle(p r0)'
-    MessageBox MB_OK|MB_ICONEXCLAMATION "请先从系统托盘退出岚桥 VPN。" /SD IDOK
+    ${If} $1 > 0
+      IntOp $1 $1 - 1
+      Sleep 100
+      Goto waitForClient
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "岚桥 VPN 仍在运行。请先断开 VPN，关闭弹窗，再从系统托盘退出岚桥 VPN，随后点「重试」。" /SD IDCANCEL IDRETRY waitForClient
     SetErrorLevel 1
     Abort
   ${EndIf}

@@ -339,6 +339,7 @@ do {
         )
         for p in c.profiles { try check(try v.get(p).hasPrefix(p.name + " "), "reopen") }
     } else {
+        try verifyAppSwap()
         try verifyTransfer()
         try verify()
     }

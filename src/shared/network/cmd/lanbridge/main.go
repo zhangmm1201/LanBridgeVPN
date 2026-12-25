@@ -57,6 +57,12 @@ func main() {
 	if platformCommand(ctx) {
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "download-update" {
+		if err := downloadUpdate(ctx, os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "check-update" {
 		if err := checkUpdate(ctx, os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "暂时无法检查更新，请稍后重试。")

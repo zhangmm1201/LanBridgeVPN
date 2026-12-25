@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"path"
 	"runtime"
 	"slices"
 	"strconv"
@@ -24,8 +26,10 @@ type githubRelease struct {
 	Draft      bool   `json:"draft"`
 	Prerelease bool   `json:"prerelease"`
 	Assets     []struct {
-		Name  string `json:"name"`
-		State string `json:"state"`
+		Name   string `json:"name"`
+		State  string `json:"state"`
+		Size   int64  `json:"size"`
+		Digest string `json:"digest"`
 	} `json:"assets"`
 }
 
@@ -33,6 +37,15 @@ type updateInfo struct {
 	Version  string `json:"version"`
 	Notes    string `json:"notes"`
 	Download string `json:"download"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+}
+
+func (u updateInfo) valid(platform string) bool {
+	_, err := versionParts(u.Version)
+	hash, decode := hex.DecodeString(u.SHA256)
+	return err == nil && decode == nil && len(hash) == 32 && u.Size > 0 && u.Size <= 256<<20 &&
+		u.Download != "" && u.Download == releaseURL(u.Version, platform)
 }
 
 func versionParts(text string) ([]int, error) {
@@ -65,27 +78,35 @@ func (r githubRelease) update(current, platform string) (updateInfo, error) {
 	if err != nil || slices.Compare(available, installed) <= 0 {
 		return result, err
 	}
+	notes := strings.TrimSpace(strings.ReplaceAll(r.Body, "\r\n", "\n"))
+	if notes == "" || len([]rune(notes)) > 600 {
+		return result, errRelease
+	}
+	url := releaseURL(version, platform)
+	for _, asset := range r.Assets {
+		if asset.Name == path.Base(url) && asset.State == "uploaded" &&
+			strings.HasPrefix(asset.Digest, "sha256:") {
+			info := updateInfo{Version: version, Notes: notes, Download: url, Size: asset.Size,
+				SHA256: strings.TrimPrefix(asset.Digest, "sha256:")}
+			if info.valid(platform) {
+				return info, nil
+			}
+		}
+	}
+	return result, errRelease
+}
+
+func releaseURL(version, platform string) string {
 	suffix := map[string]string{
 		"darwin/arm64":  "macOS-arm64.dmg",
 		"darwin/amd64":  "macOS-x86_64.dmg",
 		"windows/arm64": "Windows-ARM64-Setup.exe",
 		"windows/amd64": "Windows-x64-Setup.exe",
 	}[platform]
-	notes := strings.TrimSpace(strings.ReplaceAll(r.Body, "\r\n", "\n"))
-	if suffix == "" || notes == "" || len([]rune(notes)) > 600 {
-		return result, errRelease
+	if suffix == "" {
+		return ""
 	}
-	// Never open a URL supplied by a release body or API response.
-	name := "LanBridgeVPN-" + version + "-" + suffix
-	for _, asset := range r.Assets {
-		if asset.Name == name && asset.State == "uploaded" {
-			return updateInfo{
-				Version: version, Notes: notes,
-				Download: "https://github.com/" + repository + "/releases/download/" + r.Tag + "/" + name,
-			}, nil
-		}
-	}
-	return result, errRelease
+	return "https://github.com/" + repository + "/releases/download/v" + version + "/LanBridgeVPN-" + version + "-" + suffix
 }
 
 // Runs as the desktop user, independently of the VPN connection or system service.
