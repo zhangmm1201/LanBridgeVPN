@@ -91,11 +91,17 @@ Mac 上用 `python3 -B build.py --platform windows --arch arm64` 单独打 ARM64
 | --- | --- | --- |
 | 请求字段和校验 | `config/config.go`，`src/shared/README.md` | `config` 测试、`src/shared/interop/validation.json` 和双向导入测试 |
 | 初次连接、重连、取消 | `engine/engine.go` 和 `engine/session.go` | `engine` 模拟时钟测试；Mac 的 `Profiles` 与 Windows 的 `ConnectionTests` |
+| 隧道内网关检测 | `engine/gateway.go` 和 `l2/gateway.go` | `engine` 模拟断网与重连，`l2` 验证探测帧和回包过滤 |
+| 虚拟网卡 MAC | `engine/mac.go`、`engine/mac_darwin.go` 和 `engine/mac_windows.go` | `engine/mac_test.go` 验证同名设备的 DHCP 标识、地址复用及并发初始化 |
 | DHCP 和网关 | `engine/nic.go` | `engine/network_test.go` |
 | 允许哪些网段、DNS 走隧道 | `nic/split_plan.go` | `nic` 路由边界、冲突、回滚测试 |
 | 实际配置系统网卡和 DNS | `nic/netcfg_darwin.go`、`nic/netcfg_windows.go` 和 `nic/dns_windows.go` | Mac 模拟命令回滚、双端实机连接及断开 |
 
 初次连接不循环重试。掉线后先结束旧会话并撤销网络设置，再以 1、2、4、8 秒（上限）间隔重试。每次中断共用 75 秒的恢复窗口。用户主动停止、服务器拒绝、证书不符、配置错误或清理失败时停止重试。只有新网络设置完成，才会重新报告已连接。
+
+客户端每 5 秒通过隧道向内网网关发送一次 ICMP 回显请求。连续两次收到对应回包后，若连续 4 轮既没有回显应答，也没有网关或跨网段返回的 TCP/UDP 单播数据，则触发重连。无网关或网关一直禁用 ping 时不启用这项判定。因该故障重连到同一网关时，需先收到有效回包或上述业务数据，才会再次报告已连接。VPN 服务器心跳、ARP 和广播不算内网恢复。
+
+网络助手首次连接时随机生成一个本地管理的单播 MAC。Mac 保存在 `/private/var/db/LanBridgeVPN/adapter.mac`，Windows 保存在 LocalSystem 服务账户的 `%LOCALAPPDATA%\LanBridgeVPN\adapter.mac`。该文件只含 6 个地址字节，不随配置导出，也不要复制到其他设备的系统镜像。重连、重启和应用更新沿用同一地址。从按电脑名生成地址的旧版升级时，首次连接会换用新 MAC，DHCP 可能分配不同的内网 IP；若有静态绑定，需同步更新。
 
 ## 源码目录
 

@@ -72,6 +72,8 @@ func Open(_ string, mac net.HardwareAddr, mtu int) (Device, error) {
 
 func (u *utun) Name() string { return u.name }
 
+func (u *utun) ProbeGateway() (<-chan struct{}, <-chan struct{}) { return u.emu.ProbeGateway() }
+
 func (u *utun) readLoop() {
 	buf := make([]byte, 65536)
 	for {

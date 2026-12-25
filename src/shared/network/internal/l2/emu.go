@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,8 +22,9 @@ const (
 // Emulator は L3 の仮想 NIC (macOS の utun) を L2 の VPN につなぐための ARP / Ethernet 処理。
 // IPv4 のユニキャスト・ブロードキャスト・マルチキャストを扱う (IPv6 は対象外)。
 type Emulator struct {
-	mac net.HardwareAddr
-	out chan []byte // VPN へ送るフレーム (ARP 応答・要求、解決待ちだったパケット)
+	mac   net.HardwareAddr
+	out   chan []byte // VPN へ送るフレーム (ARP 応答・要求、解決待ちだったパケット)
+	probe atomic.Pointer[gatewayProbe]
 
 	mu      sync.Mutex
 	addr    netip.Prefix
@@ -80,6 +82,9 @@ func (e *Emulator) FromVPN(f []byte) []byte {
 		e.handleARP(f[ethHeaderLen:])
 		return nil
 	case EtherTypeIPv4:
+		if p := e.probe.Load(); p != nil && dst[0]&1 == 0 && p.observe(f[ethHeaderLen:]) {
+			return nil
+		}
 		return f[ethHeaderLen:]
 	}
 	return nil

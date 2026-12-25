@@ -2,16 +2,14 @@ package engine
 
 import (
 	"context"
-	"net"
-	"os"
 	"time"
 
-	"github.com/mikuta0407/secon/internal/config"
 	"github.com/mikuta0407/secon/internal/proto"
 	"github.com/mikuta0407/secon/internal/transport"
 )
 
-func session(ctx context.Context, req config.Request, mac net.HardwareAddr, ready func(Link) error) error {
+func (c *client) session(ctx context.Context, ready func(Link) error) error {
+	req := c.req
 	conn, err := transport.Dial(ctx, transport.Options{Server: req.Server, PinSHA256: req.CertSHA256})
 	if err != nil {
 		return err
@@ -27,17 +25,11 @@ func session(ctx context.Context, req config.Request, mac net.HardwareAddr, read
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	// Bound writes during cancellation, including a best-effort DHCP release.
+	// A failed gateway must also unblock a write already in progress (e.g.
+	// DHCP renewal) so the session can finish cleaning up before the retry.
+	ctx, cancelSession := context.WithCancelCause(ctx)
+	defer cancelSession(nil)
 	clear := context.AfterFunc(ctx, func() { conn.SetWriteDeadline(time.Now().Add(time.Second)) })
 	defer clear()
-	return runNIC(ctx, req, mac, sess, ready)
-}
-
-// profileMAC はプロファイル名とホスト名から安定した MAC アドレスを作る。
-func profileMAC(name string) net.HardwareAddr {
-	host, _ := os.Hostname()
-	h := proto.SHA0([]byte("secon-mac:" + host + ":" + name))
-	mac := net.HardwareAddr(h[:6])
-	mac[0] = 0x5e // ローカル管理・ユニキャスト
-	return mac
+	return c.runNIC(ctx, cancelSession, sess, ready)
 }

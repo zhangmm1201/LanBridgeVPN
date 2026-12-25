@@ -48,7 +48,9 @@ type winDevice struct {
 	send             sync.Mutex
 }
 
-func (*winDevice) Name() string { return "LanBridge VPN" }
+func (*winDevice) Name() string                                       { return "LanBridge VPN" }
+func (d *winDevice) ProbeGateway() (<-chan struct{}, <-chan struct{}) { return d.emu.ProbeGateway() }
+
 func Open(_ string, mac net.HardwareAddr, _ int) (Device, error) {
 	for _, proc := range []*windows.LazyProc{createAdapter, closeAdapter, getLUID, startSession, endSession, readEvent, receivePacket, releasePacket, allocatePacket, sendPacket} {
 		if err := proc.Find(); err != nil {

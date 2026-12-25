@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -24,14 +23,14 @@ func NewCleanupError(err error) *CleanupError {
 }
 
 // A session always owns both frame pumps and its network transaction.
-func runNIC(ctx context.Context, req config.Request, mac net.HardwareAddr, sess *proto.Session, ready func(Link) error) (result error) {
+func (c *client) runNIC(ctx context.Context, stop context.CancelCauseFunc, sess *proto.Session, ready func(Link) error) (result error) {
+	req, mac := c.req, c.mac
 	dev, err := nic.Open("LanBridge", mac, 1500)
 	if err != nil {
 		return err
 	}
 	hostname, _ := os.Hostname()
 	dhcp := l2.NewDHCPClient(mac, hostname, func(f []byte) error { return sess.WriteFrames(f) })
-	ctx, stop := context.WithCancelCause(ctx)
 	var wg sync.WaitGroup
 	defer func() {
 		stop(nil)
@@ -104,10 +103,14 @@ func runNIC(ctx context.Context, req config.Request, mac net.HardwareAddr, sess 
 		return err
 	}
 	defer func() {
+		stop(nil)
 		if err := undo(); err != nil {
 			result = NewCleanupError(err)
 		}
 	}()
+	if err := c.watchGateway(ctx, stop, &wg, settings.Gateway, dev.ProbeGateway); err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}

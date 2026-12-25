@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/mikuta0407/secon/internal/config"
@@ -32,6 +34,7 @@ const connectionTimeout = 75 * time.Second
 
 var errTimeout = errors.New("连接超时，请检查网络和 VPN 服务器。")
 var errLeaseChanged = errors.New("内网地址或 DNS 已变化")
+var errGatewayUnreachable = errors.New("内网网关持续无响应")
 
 // Only a previously established connection may retry. Never try another login
 // after a server refusal, a trust failure, or a local configuration error.
@@ -42,14 +45,29 @@ func transient(err error) bool {
 		return false
 	}
 	var network *net.OpError
-	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errLeaseChanged)
+	return errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, errLeaseChanged) || errors.Is(err, errGatewayUnreachable)
+}
+
+// Attempts are sequential. Keep the failed gateway only for this connection,
+// including retries where login or DHCP fails before we can test it again.
+type client struct {
+	req           config.Request
+	mac           net.HardwareAddr
+	failedGateway netip.Addr
 }
 
 func Run(ctx context.Context, req config.Request, events Events) error {
-	mac := profileMAC("LanBridge")
-	return supervise(ctx, events, func(ctx context.Context, ready func(Link) error) error {
-		return session(ctx, req, mac, ready)
-	})
+	if ctx.Err() != nil {
+		return nil
+	}
+	mac, err := deviceMAC()
+	if err != nil {
+		return fmt.Errorf("无法初始化本机虚拟网卡地址：%w", err)
+	}
+	c := client{req: req, mac: mac}
+	return supervise(ctx, events, c.session)
 }
 
 // No overlapping sessions: attempt returns only after routes, DNS, the device
