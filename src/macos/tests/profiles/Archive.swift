@@ -158,22 +158,39 @@ func verifyAppSwap() throws {
     defer { try? fm.removeItem(at: root) }
     let installed = root.appendingPathComponent("应用程序/岚桥 VPN.app")
     let staged = root.appendingPathComponent("准备更新/岚桥 VPN.app")
-    for (url, version) in [(installed, "old"), (staged, "new")] {
+    func makeApp(_ url: URL, _ version: String) throws {
         try fm.createDirectory(at: url, withIntermediateDirectories: true)
         try Data(version.utf8).write(to: url.appendingPathComponent("version"))
     }
+    try makeApp(installed, "old")
+    try makeApp(staged, "new")
     func version(_ url: URL) throws -> String {
         try String(contentsOf: url.appendingPathComponent("version"), encoding: .utf8)
     }
     var attempted = false
     do {
-        try AppInstaller.swapAndLaunch(staged, target: installed, existing: true) {
+        _ = try AppInstaller.swapAndLaunch(staged, target: installed, existing: true) {
             attempted = try version(installed) == "new"
             throw TestFailure("simulated launch error")
         }
     } catch { /* A failed launch must restore the original. */ }
     try check(try attempted && version(installed) == "old" && version(staged) == "new", "failed rollback")
-    try AppInstaller.swapAndLaunch(staged, target: installed, existing: true) {}
-    try check(try version(installed) == "new" && version(staged) == "old", "failed replacement")
-    print("PASS: staged application replacement and rollback on launch failure")
+    let cancelled = NSError(domain: NSOSStatusErrorDomain, code: -128)
+    let result = try AppInstaller.swapAndLaunch(staged, target: installed, existing: true) {
+        throw cancelled
+    }
+    try check(try result == .cancelled && version(installed) == "new" && version(staged) == "old",
+              "cancelled first open must keep both versions available")
+    let next = root.appendingPathComponent("next.app")
+    try makeApp(next, "next")
+    let removed = try? AppInstaller.swapAndLaunch(next, target: installed, existing: true) {
+        try fm.removeItem(at: installed)
+        throw cancelled
+    }
+    try check(try removed == nil && version(installed) == "new" && !fm.fileExists(atPath: next.path),
+              "lost existing client when new app was removed")
+    try makeApp(next, "next")
+    let opened = try AppInstaller.swapAndLaunch(next, target: installed, existing: true) {}
+    try check(try opened == .opened && version(installed) == "next" && version(next) == "new", "failed replacement")
+    print("PASS: application replacement, cancelled first open, removal and rollback on launch failure")
 }

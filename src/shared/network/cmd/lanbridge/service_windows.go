@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
 	"time"
+	"unicode/utf16"
 
 	"github.com/mikuta0407/secon/internal/nic"
 	"golang.org/x/sys/windows"
@@ -16,9 +18,15 @@ import (
 const serviceName = "LanBridgeVPN"
 
 func platformCommand(_ context.Context) bool {
-	if len(os.Args) == 3 && os.Args[1] == "prepare-install" {
+	nsis := len(os.Args) == 4 && os.Args[3] == "--nsis"
+	if (len(os.Args) == 3 || nsis) && os.Args[1] == "prepare-install" {
 		if err := prepareInstall(os.Args[2]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			if nsis {
+				// nsExec detects UTF-16LE; otherwise it decodes Go's UTF-8 as ANSI.
+				_ = binary.Write(os.Stderr, binary.LittleEndian, utf16.Encode([]rune("\uFEFF"+err.Error())))
+			} else {
+				fmt.Fprintln(os.Stderr, err)
+			}
 			os.Exit(1)
 		}
 		return true

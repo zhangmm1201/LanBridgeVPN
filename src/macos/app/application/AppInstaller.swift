@@ -92,13 +92,13 @@ enum AppInstaller {
         }
     }
 
-    private static func confirm(_ title: String, _ message: String, action: String) -> Bool {
+    private static func confirm(_ title: String, _ message: String, action: String, cancel: String = "取消") -> Bool {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: action)
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: cancel).keyEquivalent = "\u{1b}"
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -127,28 +127,78 @@ enum AppInstaller {
                 return
             }
         }
-        try swapAndLaunch(staged, target: target, existing: existing) {
-            try run("/usr/bin/open", ["-n", target.path])
+        let result = try swapAndLaunch(staged, target: target, existing: existing) {
+            try openApplication(target)
+        }
+        if result == .cancelled {
+            let message = "macOS 取消了自动打开。你可以稍后从「应用程序」打开岚桥 VPN。"
+            if existing {
+                if !confirm("新版已安装，但尚未打开", message, action: "保留新版", cancel: "恢复旧版") {
+                    try swap(staged, target)
+                }
+            } else {
+                let alert = NSAlert()
+                alert.messageText = "岚桥 VPN 已安装，但尚未打开"
+                alert.informativeText = message
+                alert.runModal()
+            }
         }
         if existing { try? fm.trashItem(at: staged, resultingItemURL: nil) }
         rmdir(staged.deletingLastPathComponent().path)
         image?.eject()
     }
 
-    static func swapAndLaunch(_ staged: URL, target: URL, existing: Bool, launch: () throws -> Void) throws {
-        if existing {
-            guard renamex_np(staged.path, target.path, UInt32(RENAME_SWAP)) == 0 else {
-                throw Failure("未能替换应用，旧版已保留。请检查安装目录的写入权限。")
+    // Unlike /usr/bin/open's exit status, Launch Services preserves the reason
+    // for a failed open, including cancellation of the first-launch dialog.
+    private static func openApplication(_ target: URL) throws {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        var result: Result<Void, Error>?
+        NSWorkspace.shared.openApplication(at: target, configuration: config) { _, error in
+            DispatchQueue.main.async {
+                if let error { result = .failure(error) } else { result = .success(()) }
             }
+        }
+        while result == nil { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        try result?.get()
+    }
+
+    private static func cancelled(_ error: NSError) -> Bool {
+        if error.domain == NSOSStatusErrorDomain && error.code == Int(userCanceledErr) { return true }
+        if error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(cancelled) ?? false
+    }
+
+    private static func swap(_ staged: URL, _ target: URL) throws {
+        guard renamex_np(staged.path, target.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw Failure("未能交换新旧版本，请检查安装目录的写入权限。")
+        }
+    }
+
+    enum LaunchResult { case opened, cancelled }
+
+    static func swapAndLaunch(_ staged: URL, target: URL, existing: Bool, launch: () throws -> Void) throws -> LaunchResult {
+        if existing {
+            try swap(staged, target)
         } else {
             try fm.moveItem(at: staged, to: target)
         }
         do {
             try launch()
+            return .opened
         } catch {
-            if existing && renamex_np(staged.path, target.path, UInt32(RENAME_SWAP)) == 0 {
+            let installed = fm.fileExists(atPath: target.path)
+            if installed && cancelled(error as NSError) { return .cancelled }
+            if existing {
+                if installed {
+                    try swap(staged, target)
+                } else {
+                    // The system's first-open sheet can also move the new app to Trash.
+                    try fm.moveItem(at: staged, to: target)
+                }
                 throw Failure("新版无法启动，已恢复旧版。")
             }
+            guard installed else { throw Failure("应用已被移除，请重新安装。") }
             throw Failure("未能自动打开，请从「应用程序」中启动岚桥 VPN。")
         }
     }
@@ -158,9 +208,10 @@ enum AppInstaller {
         let args = CommandLine.arguments
         let finishing = args.count == 3 && (args[1] == "--finish-update" || args[1] == "--finish-install")
         let installer = Bundle.main.bundleIdentifier == identifier + ".installer"
-        let fromImage = (source.path.hasPrefix("/Volumes/") &&
-            (try? source.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true)
-            || source.path.contains("/AppTranslocation/")
+        // A newly installed client can also be translocated on its first open.
+        // The standalone installer has its own identifier even when translocated.
+        let fromImage = source.path.hasPrefix("/Volumes/") &&
+            (try? source.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
         guard finishing || installer || fromImage else { return false }
         NSApp.setActivationPolicy(.accessory)
         do {

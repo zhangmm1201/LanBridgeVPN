@@ -19,6 +19,7 @@ Name "${NAME} ${VERSION}"
 InstallDir "$PROGRAMFILES64\LanBridgeVPN"
 Var OldDir
 Var OldVersion
+Var CheckedDir
 OutFile "${OUTPUT}"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -36,7 +37,7 @@ VIAddVersionKey "LegalCopyright" "LanBridge VPN · See bundled licenses"
 !define MUI_WELCOMEPAGE_TITLE "安装岚桥 VPN"
 !define MUI_WELCOMEPAGE_TEXT "适用于 Windows 11 ${ARCH_LABEL}。安装程序将部署客户端、网络服务和虚拟网卡组件。$\r$\n$\r$\n更新前请断开 VPN，并从系统托盘退出岚桥 VPN。已有配置会保留。"
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_DIRECTORYPAGE_TEXT_TOP "请选择本机磁盘上的安装文件夹。更新时默认使用原目录；更改位置时，请选择一个新的独立文件夹。个人配置会保留。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "升级时默认使用原目录。更改位置时，请选择本机磁盘上的新文件夹，无需提前创建。"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -49,10 +50,23 @@ VIAddVersionKey "LegalCopyright" "LanBridge VPN · See bundled licenses"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
+; Keep the directory passed to the helper, written to the registry and used
+; for upgrades identical. A final backslash also escapes a closing quote.
+!macro TrimDirectory Folder
+  ${Do}
+    StrLen $0 ${Folder}
+    ${IfThen} $0 <= 3 ${|} ${ExitDo} ${|}
+    StrCpy $0 ${Folder} 1 -1
+    ${IfThen} $0 != "\" ${|} ${ExitDo} ${|}
+    StrCpy ${Folder} ${Folder} -1
+  ${Loop}
+!macroend
+
 !macro Prepare
   SetRegView 64
   SetShellVarContext all
   ReadRegStr $OldDir HKLM "${UNKEY}" "InstallLocation"
+  !insertmacro TrimDirectory $OldDir
   ReadRegStr $OldVersion HKLM "${UNKEY}" "DisplayVersion"
   ; A client-initiated update starts setup before exiting so that declining
   ; UAC leaves the existing client usable. Wait for its mutex to disappear.
@@ -114,15 +128,28 @@ Function un.onInit
 FunctionEnd
 
 Function CheckDirectory
-  ; Never extract the payload or run an existing service in an arbitrary folder.
-  nsExec::ExecToLog '"$PLUGINSDIR\Prepare.exe" prepare-install "$INSTDIR"'
+  ; The directory page can copy its edit box back to $INSTDIR after LEAVE.
+  ; Keep the exact path passed to the helper separate from that UI state.
+  StrCpy $CheckedDir ""
+  StrCpy $2 $INSTDIR
+  !insertmacro TrimDirectory $2
+  nsExec::ExecToStack '"$PLUGINSDIR\Prepare.exe" prepare-install "$2" --nsis'
   Pop $0
+  Pop $1
   ${If} $0 != "0"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "无法使用该位置。请选择本机固定磁盘上的新文件夹，例如 D:\LanBridgeVPN，或使用默认位置。请勿选择其他程序的目录或目录链接。" /SD IDOK
+    ${If} $0 == "error"
+      StrCpy $1 "无法启动 Prepare.exe，请检查安装包是否完整或被系统拦截。"
+    ${ElseIf} $0 != "1"
+    ${OrIf} $1 == ""
+      StrCpy $1 "目录检查失败（代码：$0），请重新运行安装包。"
+    ${EndIf}
+    DetailPrint "$1"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$1" /SD IDOK
     IfSilent 0 +2
       SetErrorLevel 1
     Abort
   ${EndIf}
+  StrCpy $CheckedDir $2
 FunctionEnd
 
 Function OpenClient
@@ -149,6 +176,11 @@ Section "岚桥 VPN"
   ${If} ${Silent}
     Call CheckDirectory
   ${EndIf}
+  ${If} $CheckedDir == ""
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  StrCpy $INSTDIR $CheckedDir
   SetOutPath "$INSTDIR"
   IfFileExists "$INSTDIR\previous\LanBridgeService.exe" 0 stage
   IfFileExists "$INSTDIR\app\LanBridgeService.exe" stage
@@ -166,6 +198,18 @@ Section "岚桥 VPN"
   IfErrors failed
   RMDir /r "$INSTDIR\previous"
   IfFileExists "$INSTDIR\previous\*.*" failed
+  ; Older service binaries read InstallLocation again before stop/uninstall
+  ; and reject trailing separators. Only repair the verified, equivalent path.
+  ${If} $OldDir != ""
+    ReadRegStr $1 HKLM "${UNKEY}" "InstallLocation"
+    ${If} $1 != $OldDir
+      !insertmacro TrimDirectory $1
+      StrCmp $1 $OldDir 0 failed
+      ClearErrors
+      WriteRegStr HKLM "${UNKEY}" "InstallLocation" "$OldDir"
+      IfErrors failed
+    ${EndIf}
+  ${EndIf}
   ; Stage the complete new payload before taking the old service offline.
   ${If} $OldDir != ""
   ${AndIf} $OldDir != $INSTDIR
