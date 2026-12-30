@@ -22,7 +22,7 @@ public partial class MainWindow : Window, IConnectionView
     readonly DispatcherTimer durationTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly Stopwatch duration = new();
     bool busy => connection.Busy;
-    bool online => connection.State == Phase.Online;
+    bool online => connection.State is Phase.Online or Phase.GatewaySilent;
     bool exiting;
     string once = "";
     public MainWindow()
@@ -72,7 +72,7 @@ public partial class MainWindow : Window, IConnectionView
         ProfileHeader.Visibility = ProfileList.Visibility = details == null ? Visibility.Visible : Visibility.Collapsed;
         Connected.DataContext = details;
         Connected.Visibility = details == null ? Visibility.Collapsed : Visibility.Visible;
-        Dot.SetResourceReference(ShapeFill, online ? "Online" : busy ? "Pending" : "Hint");
+        Dot.SetResourceReference(ShapeFill, connection.State == Phase.Online ? "Online" : busy ? "Pending" : "Hint");
         if (online && !duration.IsRunning)
         {
             duration.Restart();
@@ -196,6 +196,7 @@ public partial class MainWindow : Window, IConnectionView
         }
         else State(phase switch {
             Phase.Checking => "正在准备连接", Phase.Connecting => "正在连接", Phase.Online => "已连接",
+            Phase.GatewaySilent => "内网网关无响应",
             Phase.Reconnecting => "正在重连", Phase.Stopping => "正在断开", _ => "未连接"
         });
         if (error && !exiting) Reveal();

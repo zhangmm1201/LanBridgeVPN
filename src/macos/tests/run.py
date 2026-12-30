@@ -15,7 +15,7 @@ def verify(go, env, mac, tmp, arch, min_os):
         raise SystemExit('当前 Mac 无法运行目标架构的测试：' + arch)
     print('测试 ' + arch, flush=True)
     subprocess.run([go, 'test', '-mod=vendor', '-trimpath', '-buildvcs=false',
-                    './cmd/lanbridge', './internal/config', './internal/nic', './internal/engine', './internal/l2'],
+                    './cmd/lanbridge', './internal/config', './internal/nic', './internal/engine', './internal/l2', './internal/proto'],
                    cwd=NETWORK, env=env, check=True)
     request = dict(server='test.example.org:443', hub='Demo', user='test', password='test',
                    intranet_networks=['10.0.0.0/8'], intranet_domains=['inside.example'])

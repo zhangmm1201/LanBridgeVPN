@@ -13,7 +13,7 @@ type Device interface {
 	Name() string
 	ReadFrame([]byte) (int, error)
 	WriteFrame([]byte) error
-	ProbeGateway() (echo, traffic <-chan struct{})
+	ProbeGateway(refreshARP bool) (echo, traffic <-chan struct{})
 	Close() error
 }
 

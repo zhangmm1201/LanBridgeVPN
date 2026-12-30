@@ -13,17 +13,20 @@ from .source import public_example
 def numbered(base, run):
     # Re-running a job keeps its original version; separate pushes never share a tag.
     major, minor, patch = map(int, base.version.split('.'))
-    patch += run - 1
-    build = base.build_number + run - 1
-    if run < 1 or max(major, minor, patch, build) > 65534:
+    offset = run - base.base_run
+    if offset < 0:
+        raise SystemExit(f'Release 运行序号 {run} 早于配置的基准序号 {base.base_run}。')
+    patch += offset
+    build = base.build_number + offset
+    if max(major, minor, patch, build) > 65534:
         raise SystemExit('版本号超出 Windows 文件版本范围。')
-    return replace(base, version=f'{major}.{minor}.{patch}', build_number=build)
+    return replace(base, version=f'{major}.{minor}.{patch}', build_number=build, base_run=run)
 
 
 def prepare(release):
     target = CONFIG / 'release.json'
     data = json.loads(target.read_text(encoding='utf-8'))
-    data.update(version=release.version, buildNumber=release.build_number)
+    data.update(version=release.version, buildNumber=release.build_number, baseRun=release.base_run)
     target.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
     print(f'LanBridgeVPN {release.version} ({release.build_number})')
 

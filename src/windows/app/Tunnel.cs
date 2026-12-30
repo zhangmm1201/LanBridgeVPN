@@ -52,7 +52,8 @@ internal sealed class Tunnel : ITunnel
             response.AsSpan(4).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0) return response[4..];
         throw new IOException("无法验证服务器身份，请联系管理员。");
     }
-    public async Task Run(Profile profile, string secret, Action<Link> online, Action reconnecting, CancellationToken token)
+    public async Task Run(Profile profile, string secret, Action<Link> online, Action reconnecting,
+        Action<bool> gatewayReachable, CancellationToken token)
     {
         using var pipe = new NamedPipeClientStream(".", "LanBridgeVPN.v1", PipeDirection.InOut,
             PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
@@ -70,6 +71,8 @@ internal sealed class Tunnel : ITunnel
             while (await reader.ReadLineAsync(wait.Token) is { } line)
             {
                 if (line.StartsWith("ERROR ")) throw new IOException(ServiceFailure.MessageFrom(line[6..]));
+                if (line is "GATEWAY_UNRESPONSIVE" or "GATEWAY_RESTORED")
+                    gatewayReachable(line == "GATEWAY_RESTORED");
                 if (line == "RECONNECTING" && !token.IsCancellationRequested)
                 {
                     wait.CancelAfter(TimeSpan.FromSeconds(115));

@@ -20,7 +20,7 @@ type gatewayProbe struct {
 
 // ProbeGateway uses the same ARP cache and frame pump as application traffic.
 // A matching echo proves ping support; routed unicast data only proves liveness.
-func (e *Emulator) ProbeGateway() (echo, traffic <-chan struct{}) {
+func (e *Emulator) ProbeGateway(refreshARP bool) (echo, traffic <-chan struct{}) {
 	e.mu.Lock()
 	local, gw := e.addr, e.gw
 	e.mu.Unlock()
@@ -42,7 +42,7 @@ func (e *Emulator) ProbeGateway() (echo, traffic <-chan struct{}) {
 	binary.BigEndian.PutUint16(icmp[2:4], ^checksum(icmp, 0))
 
 	e.probe.Store(p)
-	if f := e.ToVPN(ip); f != nil {
+	if f := e.toVPN(ip, refreshARP); f != nil {
 		e.enqueue(f)
 	}
 	return p.echo, p.traffic

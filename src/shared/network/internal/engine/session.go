@@ -25,11 +25,13 @@ func (c *client) session(ctx context.Context, ready func(Link) error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	// A failed gateway must also unblock a write already in progress (e.g.
-	// DHCP renewal) so the session can finish cleaning up before the retry.
+	// Leave time for DHCP release, but don't let a queued writer replace
+	// shutdown's limit with a fresh session deadline.
 	ctx, cancelSession := context.WithCancelCause(ctx)
 	defer cancelSession(nil)
-	clear := context.AfterFunc(ctx, func() { conn.SetWriteDeadline(time.Now().Add(time.Second)) })
+	clear := context.AfterFunc(ctx, func() {
+		time.AfterFunc(time.Second, func() { sess.Close() })
+	})
 	defer clear()
 	return c.runNIC(ctx, cancelSession, sess, ready)
 }

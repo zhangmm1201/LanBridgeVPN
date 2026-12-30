@@ -137,13 +137,23 @@ func (s *Session) WriteFrames(frames ...[]byte) error {
 			b = append(b, f...)
 		}
 		s.wbuf = b
-		if _, err := s.conn.Write(b); err != nil {
+		if err := s.writeLocked(b); err != nil {
 			return err
 		}
 		s.stats.PacketsOut.Add(uint64(len(chunk)))
 		s.stats.BytesOut.Add(uint64(len(b) - 4 - 4*len(chunk)))
 	}
 	return nil
+}
+
+// The write lock also owns the deadline. Inbound heartbeats must not extend
+// a blocked upload, and an idle period must not expire the next write.
+func (s *Session) writeLocked(b []byte) error {
+	if err := s.conn.SetWriteDeadline(time.Now().Add(s.Welcome.Timeout)); err != nil {
+		return err
+	}
+	_, err := s.conn.Write(b)
+	return err
 }
 
 func (s *Session) sendKeepAlive() error {
@@ -154,8 +164,7 @@ func (s *Session) sendKeepAlive() error {
 	rand.Read(b[8:])
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.conn.Write(b)
-	return err
+	return s.writeLocked(b)
 }
 
 // keepAliveLoop は timeout/5〜timeout/2 のランダム間隔で KeepAlive を送る。

@@ -120,7 +120,7 @@ func serveClient(p controlPipe, stale error) error {
 		closed := make(chan struct{})
 		// EOF, disconnect or any second line cancels only this owner's tunnel.
 		go func() { sc.Scan(); stop(); close(closed) }()
-		err = systemVPN(run, req, p)
+		err = systemVPN(run, req, p, nil)
 		stop()
 		<-closed
 		if nic.NeedsDNSCleanup() {

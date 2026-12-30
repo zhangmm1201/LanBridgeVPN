@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -35,7 +36,7 @@ func TestReconnectAfterCleanup(t *testing.T) {
 				if ctx.Err() != nil {
 					t.Fatal("online session expired")
 				}
-				return io.EOF
+				return os.ErrDeadlineExceeded
 			case 2:
 				return io.ErrUnexpectedEOF
 			case 3:
@@ -108,6 +109,36 @@ func TestOutageHasOneDeadline(t *testing.T) {
 		})
 		if !errors.Is(err, errTimeout) || time.Since(start) != connectionTimeout || calls != 4 {
 			t.Fatal(err, time.Since(start), calls)
+		}
+	})
+}
+
+func TestBriefConnectionsDoNotRestartRetryWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		retries := 0
+		events := Events{
+			Connected: func(Link) error { return nil },
+			Reconnecting: func() error {
+				retries++
+				if retries > 4 {
+					t.Fatal("repeated short connections kept renewing the retry window")
+				}
+				return nil
+			},
+		}
+		err := supervise(t.Context(), events, func(ctx context.Context, ready func(Link) error) error {
+			if err := ready(Link{}); err != nil {
+				return err
+			}
+			time.Sleep(40 * time.Second)
+			if ctx.Err() != nil {
+				t.Fatal("retry deadline interrupted a live connection")
+			}
+			return io.EOF
+		})
+		if !errors.Is(err, errTimeout) || retries != 2 || time.Since(start) != 123*time.Second {
+			t.Fatal(err, retries, time.Since(start))
 		}
 	})
 }

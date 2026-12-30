@@ -6,12 +6,13 @@ namespace LanBridge;
 
 internal sealed record Link(string Device, string Address, string Gateway, string Dns);
 internal sealed record ConnectionDetails(string Title, string Server, string Address, string Gateway, string Dns);
-internal enum Phase { Idle, Checking, Connecting, Online, Reconnecting, Stopping }
+internal enum Phase { Idle, Checking, Connecting, Online, GatewaySilent, Reconnecting, Stopping }
 
 internal interface ITunnel
 {
     Task<string?> CheckCertificate(Profile profile, CancellationToken token);
-    Task Run(Profile profile, string password, Action<Link> connected, Action reconnecting, CancellationToken token);
+    Task Run(Profile profile, string password, Action<Link> connected, Action reconnecting,
+        Action<bool> gatewayReachable, CancellationToken token);
 }
 
 internal interface IConnectionView
@@ -25,6 +26,7 @@ internal interface IConnectionView
 internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view,
     Func<Entry,string?> readPassword, Action<Entry,string> commit)
 {
+    const string OnlineHint = "关闭窗口后，VPN 会在系统托盘继续运行。";
     CancellationTokenSource? active;
     public Phase State { get; private set; }
     public ConnectionDetails? Details { get; private set; }
@@ -81,7 +83,7 @@ internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view
                     string.IsNullOrEmpty(link.Device) ? link.Address : $"{link.Address}  ·  {link.Device}",
                     string.IsNullOrEmpty(link.Gateway) ? "—" : link.Gateway,
                     string.IsNullOrEmpty(link.Dns) ? "使用本地解析" : link.Dns);
-                Report(Phase.Online, "关闭窗口后，VPN 会在系统托盘继续运行。");
+                Report(Phase.Online, OnlineHint);
                 if (!pending) return;
                 pending = false;
                 try { commit(current, toSave); }
@@ -89,6 +91,10 @@ internal sealed class ConnectionCoordinator(ITunnel tunnel, IConnectionView view
                 finally { toSave = ""; }
             }, () => {
                 if (!token.IsCancellationRequested) Report(Phase.Reconnecting, "网络中断，正在尝试恢复内网连接…");
+            }, reachable => {
+                if (token.IsCancellationRequested || State is not (Phase.Online or Phase.GatewaySilent)) return;
+                if (reachable) Report(Phase.Online, OnlineHint);
+                else Report(Phase.GatewaySilent, "VPN 已连接，正在等待内网恢复。");
             }, token);
             password = "";
             await running;

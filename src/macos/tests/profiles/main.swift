@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 struct TestFailure: Error, CustomStringConvertible {
     let description: String
@@ -19,7 +20,12 @@ func didFail(_ action: () throws -> String) -> Bool {
 func verify() throws {
     let domain = "local.lanbridge.test." + UUID().uuidString
     let defaults = UserDefaults(suiteName: domain)!
-    let vault = Vault(service: domain)
+    var vault = Vault(service: domain)
+    var passwordReads = 0
+    vault.copyMatching = { query, result in
+        if (query as NSDictionary)[kSecReturnData] as? Bool == true { passwordReads += 1 }
+        return SecItemCopyMatching(query, result)
+    }
     var a = Profile()
     a.name = "A"
     a.user = "test"
@@ -60,14 +66,17 @@ func verify() throws {
         client.select(sample)
         client.password = first
         var transitions: [StateText] = []
+        var firstSession: [Date] = []
         var clearedLink = false
         client.notify = { [weak client] state in
             transitions.append(state)
+            if let client, client.link?.device == "A" { firstSession.append(client.started) }
             if state == .reconnecting { clearedLink = client?.link == nil && client?.busy == true }
         }
         client.connect()
         try waitUntil("reconnect timeout") { client.link?.device == "new" }
-        try check(clearedLink && transitions.suffix(3) == [.online, .reconnecting, .online], "reconnect did not update the link")
+        try check(firstSession.count == 3 && Set(firstSession).count == 1, "gateway status lost the link or reset its timer")
+        try check(clearedLink && transitions.suffix(5) == [.online, .gatewaySilent, .online, .reconnecting, .online], "reconnect did not update the link")
         client.stop()
         try waitUntil("stop after reconnect") { !client.busy }
     }
@@ -173,6 +182,32 @@ func verify() throws {
     try check(c.profile == a && c.profiles == [a, b], "restore original selection on cancel")
     c.connect()
     try connected("A")
+    let reads = passwordReads
+    c.connect()
+    try connected("A")
+    try check(passwordReads == reads && c.password.isEmpty, "reconnect requested Keychain password again")
+    c.edit(a)
+    viewed = false
+    c.viewSavedPassword { viewed = $0 == first }
+    try saved(c)
+    try check(viewed && passwordReads == reads + 1, "password display reused a connection credential")
+    c.cancelEdit()
+    try vault.put(second, for: a)
+    c.connect()
+    try connected("B")
+    try vault.remove(a.id)
+    try prompt()
+    c.askPassword = false
+    try vault.put(first, for: a)
+    c.connect()
+    try connected("A")
+    let beforeSwitch = passwordReads
+    c.select(b)
+    c.select(a)
+    c.connect()
+    try connected("A")
+    try check(passwordReads == beforeSwitch + 1, "switching profiles retained the password")
+    print("PASS: reconnect avoids password access and respects Keychain changes and deletion")
     c.select(b)
     c.connect()
     try connected("B")

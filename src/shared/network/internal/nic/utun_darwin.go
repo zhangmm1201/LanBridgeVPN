@@ -20,12 +20,13 @@ const (
 
 // utun は macOS の utun (L3) に L2 エミュレーションを被せた Device。
 type utun struct {
-	name string
-	f    *os.File
-	emu  *l2.Emulator
-	in   chan []byte // utun から読んだ IPv4 パケット
-	errc chan error
-	done chan struct{} // Close で閉じる (readLoop が in への送信で止まったままにならないように)
+	name   string
+	routes func() (routeTable, error)
+	f      *os.File
+	emu    *l2.Emulator
+	in     chan []byte // utun から読んだ IPv4 パケット
+	errc   chan error
+	done   chan struct{} // Close で閉じる (readLoop が in への送信で止まったままにならないように)
 }
 
 // Open は utun を作成する (名前はカーネルが utunN を割り当てるので name は使わない)。
@@ -66,13 +67,21 @@ func Open(_ string, mac net.HardwareAddr, mtu int) (Device, error) {
 		u.Close()
 		return nil, fmt.Errorf("ifconfig: %v: %s", err, out)
 	}
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		u.Close()
+		return nil, err
+	}
+	u.routes = func() (routeTable, error) { return readRoutes(iface.Index) }
 	go u.readLoop()
 	return u, nil
 }
 
 func (u *utun) Name() string { return u.name }
 
-func (u *utun) ProbeGateway() (<-chan struct{}, <-chan struct{}) { return u.emu.ProbeGateway() }
+func (u *utun) ProbeGateway(refreshARP bool) (<-chan struct{}, <-chan struct{}) {
+	return u.emu.ProbeGateway(refreshARP)
+}
 
 func (u *utun) readLoop() {
 	buf := make([]byte, 65536)

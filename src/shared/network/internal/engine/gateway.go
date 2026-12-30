@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"net/netip"
-	"sync"
 	"time"
 )
 
@@ -12,50 +10,18 @@ const (
 	missedProbes  = 4
 )
 
-type gatewayProbe func() (echo, traffic <-chan struct{})
+type gatewayProbe func(refreshARP bool) (echo, traffic <-chan struct{})
 
-// Only an outage of a previously responsive gateway gates the next CONNECTED.
-// The session's cancellation and retry deadline also cover this wait.
-func (c *client) watchGateway(ctx context.Context, stop context.CancelCauseFunc, wg *sync.WaitGroup, gateway netip.Addr, probe gatewayProbe) error {
-	if !gateway.Is4() || ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	var healthy chan struct{}
-	var recovered func()
-	if gateway == c.failedGateway {
-		healthy = make(chan struct{})
-		recovered = func() {
-			c.failedGateway = netip.Addr{}
-			close(healthy)
-		}
-	} else {
-		c.failedGateway = netip.Addr{}
-	}
-	wg.Go(func() {
-		if err := monitorGateway(ctx, probe, recovered); err != nil {
-			c.failedGateway = gateway
-			stop(err)
-		}
-	})
-	if healthy != nil {
-		select {
-		case <-ctx.Done():
-			return context.Cause(ctx)
-		case <-healthy:
-		}
-	}
-	return nil
-}
-
-func monitorGateway(ctx context.Context, probe gatewayProbe, recovered func()) error {
-	armed := recovered != nil
+// Gateway silence is an intranet warning, never a VPN transport failure. Only
+// the session reader can tell whether the server is still sending keepalives.
+func monitorGateway(ctx context.Context, probe gatewayProbe, report func(bool) error) error {
+	armed, warned := false, false
 	hits, misses := 0, 0
 	for ctx.Err() == nil {
-		echo, traffic := probe()
+		// Re-resolve the next hop after the first miss, then every 30s while
+		// silent. Keep using the cached address until a new one is learned.
+		echo, traffic := probe(misses%6 == 1)
 		if echo == nil && traffic == nil {
-			if recovered != nil {
-				return errGatewayUnreachable
-			}
 			return nil
 		}
 		timer := time.NewTimer(probeInterval)
@@ -75,12 +41,15 @@ func monitorGateway(ctx context.Context, probe gatewayProbe, recovered func()) e
 			case <-timer.C:
 				break round
 			}
-			if recovered != nil {
-				recovered()
-				recovered = nil
+			if warned {
+				if err := report(true); err != nil {
+					timer.Stop()
+					return err
+				}
+				warned = false
 			}
 		}
-		// A network that blocks ping must never be disconnected for it.
+		// Do not warn on networks that never supported ping.
 		if replied {
 			hits++
 			armed = armed || hits >= 2
@@ -92,8 +61,11 @@ func monitorGateway(ctx context.Context, probe gatewayProbe, recovered func()) e
 			continue
 		}
 		misses++
-		if misses >= missedProbes {
-			return errGatewayUnreachable
+		if misses == missedProbes && report != nil {
+			if err := report(false); err != nil {
+				return err
+			}
+			warned = true
 		}
 	}
 	return nil

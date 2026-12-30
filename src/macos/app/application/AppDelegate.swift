@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SystemConfiguration
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     let client: Client
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var window: NSWindow!
     private(set) var item: NSStatusItem?
     private var trackingMenu = false
+    private(set) var networkStore: SCDynamicStore?
     private lazy var updates = UpdateController(helper: client.helper)
     func applicationDidFinishLaunching(_ n: Notification) {
         let menu = NSMenu()
@@ -62,6 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             statusMenu.delegate = self
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             item?.menu = statusMenu
+            for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                         NSWorkspace.sessionDidResignActiveNotification] {
+                NSWorkspace.shared.notificationCenter.addObserver(
+                    self, selector: #selector(clearLogin), name: name, object: nil)
+            }
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(clearLogin), name: Notification.Name("com.apple.screenIsLocked"),
+                object: nil)
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+            watchNetwork()
             client.notify = { [weak self] s in self?.refresh(s) }
             client.needsAttention = { [weak self] in
                 guard let self else { return }
@@ -72,9 +85,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             updates.client = client
             updates.start(window: w) { [weak self] in
                 guard let self else { return false }
-                return !client.editing && (canStart || client.stage == .online)
+                return !client.editing && (canStart || client.stage.hasTunnel)
             }
         #endif
+    }
+    @objc private func clearLogin(_ notification: Notification) { client.endAuthorization() }
+    @objc private func didWake(_ notification: Notification) { client.checkNetwork() }
+
+    private func watchNetwork() {
+        let patterns = [
+            "State:/Network/Global/(IPv4|IPv6|DNS)",
+            "State:/Network/Interface/[^/]+/(Link|IPv4|IPv6)",
+            "State:/Network/Service/lanbridge-utun[0-9]+/DNS",
+        ]
+        guard let store = SCDynamicStoreCreate(nil, "LanBridgeVPN" as CFString, { _, _, _ in
+            DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.client.checkNetwork() }
+        }, nil),
+            SCDynamicStoreSetNotificationKeys(store, nil, patterns as CFArray),
+            SCDynamicStoreSetDispatchQueue(store, .main)
+        else { return }
+        networkStore = store
     }
     @objc func checkUpdates() {
         show()
@@ -124,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             row(menuTitle(client.profile.title))
             menu.addItem(.separator())
             if stage != .closing {
-                row(stage == .online ? "断开连接" : "取消连接", action: #selector(stop), symbol: "power")
+                row(stage.hasTunnel ? "断开连接" : "取消连接", action: #selector(stop), symbol: "power")
             }
         } else if canStart {
             menu.addItem(.separator())
@@ -167,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         button.toolTip = label
         button.setAccessibilityLabel(label)
         if trackingMenu, let menu = item?.menu { menuNeedsUpdate(menu) }
-        if s == .idle || s == .online { updates.presentIfReady() }
+        if s == .idle || s.hasTunnel { updates.presentIfReady() }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         show()
@@ -193,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func applicationWillTerminate(_ n: Notification) {
         updates.cancel()
+        client.endAuthorization()
         client.stop()
     }
 }

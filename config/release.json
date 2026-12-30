@@ -1,5 +1,6 @@
 {
-  "version": "0.9.3",
-  "buildNumber": 20,
+  "version": "0.10.0",
+  "buildNumber": 30,
+  "baseRun": 11,
   "minimumMacOS": "14.0"
 }

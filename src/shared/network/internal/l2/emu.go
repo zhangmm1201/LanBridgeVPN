@@ -128,6 +128,10 @@ func (e *Emulator) handleARP(a []byte) {
 // ToVPN は OS から来た IPv4 パケットを Ethernet フレームにする。
 // 宛先 MAC が未解決なら nil を返し、ARP 要求を出してパケットを保留する。
 func (e *Emulator) ToVPN(pkt []byte) []byte {
+	return e.toVPN(pkt, false)
+}
+
+func (e *Emulator) toVPN(pkt []byte, refreshARP bool) []byte {
 	if len(pkt) < ipv4HeaderLen || pkt[0]>>4 != 4 {
 		return nil
 	}
@@ -156,7 +160,7 @@ func (e *Emulator) ToVPN(pkt []byte) []byte {
 	}
 	now := time.Now()
 	if ent, ok := e.arp[hop]; ok {
-		if now.Sub(ent.seen) > arpRefresh && now.Sub(e.asked[hop]) > arpRetry {
+		if (refreshARP || now.Sub(ent.seen) > arpRefresh) && now.Sub(e.asked[hop]) > arpRetry {
 			// 古いエントリは使い続けつつ裏で更新する
 			e.asked[hop] = now
 			e.enqueue(arpPacket(1, e.mac, e.addr.Addr(), nil, hop))

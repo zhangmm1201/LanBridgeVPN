@@ -26,12 +26,13 @@ internal sealed class ConnectionTests : ITunnel, IConnectionView
         var unpinned = sample with { Profile = sample.Profile with { Pin = "" } };
         await coordinator.Connect(unpinned, "");
         if (saved != 1 || prompts != 1 || coordinator.Busy || !phases.SequenceEqual(new[] {
-            Phase.Checking, Phase.Connecting, Phase.Online, Phase.Reconnecting, Phase.Online, Phase.Stopping, Phase.Idle }))
+            Phase.Checking, Phase.Connecting, Phase.Online, Phase.GatewaySilent, Phase.Online,
+            Phase.Reconnecting, Phase.Online, Phase.Stopping, Phase.Idle }))
             throw new Exception("unexpected reconnect sequence: " + string.Join(", ", phases));
         if (committed?.Profile.Pin != discovered || probes != 1) throw new Exception("first-use identity was not saved");
         var first = new ConnectionDetails(sample.Profile.Title, sample.Profile.Server, "10.2.0.5/24  ·  dev1", "10.2.0.1", "10.2.0.53");
         var second = new ConnectionDetails(sample.Profile.Title, sample.Profile.Server, "10.2.0.6/24  ·  dev2", "—", "使用本地解析");
-        if (!details.SequenceEqual(new ConnectionDetails?[] { null, null, first, null, second, second, null }))
+        if (!details.SequenceEqual(new ConnectionDetails?[] { null, null, first, first, first, null, second, second, null }))
             throw new Exception("missing or stale connection details during connect, reconnect or disconnect");
         cancelLogin = true;
         await coordinator.Connect(unpinned, "");
@@ -64,12 +65,17 @@ internal sealed class ConnectionTests : ITunnel, IConnectionView
         phases.Add(phase);
         details.Add(coordinator.Details);
     }
-    public Task Run(Profile profile, string password, Action<Link> connected, Action reconnecting, CancellationToken token)
+    public Task Run(Profile profile, string password, Action<Link> connected, Action reconnecting,
+        Action<bool> gatewayReachable, CancellationToken token)
     {
         connected(new Link("dev1", "10.2.0.5/24", "10.2.0.1", "10.2.0.53"));
+        gatewayReachable(false);
+        gatewayReachable(true);
         reconnecting();
+        gatewayReachable(true);
         connected(new Link("dev2", "10.2.0.6/24", "", ""));
         coordinator.Stop();
+        gatewayReachable(false);
         reconnecting(); // Events queued during cancellation must not change state.
         return Task.CompletedTask;
     }

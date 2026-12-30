@@ -98,7 +98,7 @@ func (c *client) runNIC(ctx context.Context, stop context.CancelCauseFunc, sess 
 	if err != nil {
 		return err
 	}
-	undo, err := nic.Apply(dev, settings)
+	undo, err := nic.Apply(dev, settings, c.events.NetworkChanged)
 	if err != nil {
 		return err
 	}
@@ -108,14 +108,18 @@ func (c *client) runNIC(ctx context.Context, stop context.CancelCauseFunc, sess 
 			result = NewCleanupError(err)
 		}
 	}()
-	if err := c.watchGateway(ctx, stop, &wg, settings.Gateway, dev.ProbeGateway); err != nil {
-		return err
-	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	if err := ready(Link{Device: dev.Name(), Address: lease.IP.String(), Gateway: addrString(settings.Gateway), DNS: strings.Join(addrStrings(settings.DNS), ", ")}); err != nil {
 		return err
+	}
+	if settings.Gateway.Is4() {
+		wg.Go(func() {
+			if err := monitorGateway(ctx, dev.ProbeGateway, c.events.GatewayReachable); err != nil {
+				stop(err) // The client control channel failed.
+			}
+		})
 	}
 	for {
 		var renew <-chan time.Time

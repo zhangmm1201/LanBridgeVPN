@@ -13,7 +13,7 @@ func TestGatewayProbeThroughTunnel(t *testing.T) {
 	local, gw := netip.MustParsePrefix("10.20.0.5/24"), netip.MustParseAddr("10.20.0.1")
 	e := NewEmulator(me)
 	e.SetIPv4(local, gw)
-	echo, traffic := e.ProbeGateway()
+	echo, traffic := e.ProbeGateway(false)
 	if req := recv(t, e); !bytes.Equal(req, arpPacket(1, me, local.Addr(), nil, gw)) {
 		t.Fatal("probe did not resolve the configured gateway")
 	}
@@ -71,11 +71,38 @@ func TestGatewayProbeThroughTunnel(t *testing.T) {
 	default:
 		t.Fatal("missed gateway reply")
 	}
-	next, _ := e.ProbeGateway()
+	next, _ := e.ProbeGateway(false)
 	e.FromVPN(f)
 	select {
 	case <-next:
 		t.Fatal("previous reply satisfied a new probe")
 	default:
+	}
+}
+
+func TestGatewayRefreshKeepsWorkingMACUntilReply(t *testing.T) {
+	me := net.HardwareAddr{2, 1, 2, 3, 4, 5}
+	old, next := net.HardwareAddr{2, 1, 2, 3, 4, 6}, net.HardwareAddr{2, 1, 2, 3, 4, 7}
+	local, gw := netip.MustParsePrefix("10.20.0.5/24"), netip.MustParseAddr("10.20.0.1")
+	e := NewEmulator(me)
+	e.SetIPv4(local, gw)
+	e.FromVPN(arpPacket(2, old, gw, me, local.Addr()))
+	echo, traffic := e.ProbeGateway(true)
+	if !bytes.Equal(recv(t, e), arpPacket(1, me, local.Addr(), nil, gw)) {
+		t.Fatal("no ARP refresh for a cached gateway")
+	}
+	if !bytes.Equal(recv(t, e)[:6], old) {
+		t.Fatal("refresh interrupted existing traffic")
+	}
+	e.FromVPN(arpPacket(2, next, gw, me, local.Addr()))
+	select {
+	case <-echo:
+		t.Fatal("ARP is not an echo reply")
+	case <-traffic:
+		t.Fatal("ARP is not a routed response")
+	default:
+	}
+	if f := e.ToVPN(ipPacket("10.20.0.5", "10.21.0.1")); len(f) < 6 || !bytes.Equal(f[:6], next) {
+		t.Fatal("did not switch to the newly resolved gateway")
 	}
 }

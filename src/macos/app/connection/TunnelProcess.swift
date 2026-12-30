@@ -1,12 +1,18 @@
 import Foundation
 
-/// Keep stdin open until disconnect; EOF tells the helper to remove its routes.
+/// STOP tears down the VPN. Closing stdin also releases the authorized helper.
 final class TunnelProcess {
     let process = Process()
     private let input = Pipe()
     private let output = Pipe()
 
-    init(helper: VPNHelper) {
+    let profile: Profile
+    var canWait = true
+
+    init(helper: VPNHelper, profile: Profile) {
+        self.profile = profile
+        // The helper may have exited just before a reconnect.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.executableURL = helper.executable
         process.arguments = ["desktop"]
         process.standardInput = input
@@ -37,5 +43,24 @@ final class TunnelProcess {
             DispatchQueue.main.async { finish() }
         }
     }
-    func stop() { try? input.fileHandleForWriting.close() }
+    func reconnect(_ packet: Data) -> Bool {
+        guard process.isRunning else { return false }
+        do {
+            try input.fileHandleForWriting.write(contentsOf: packet)
+            return true
+        } catch {
+            close()
+            return false
+        }
+    }
+    func checkNetwork() {
+        try? input.fileHandleForWriting.write(contentsOf: Data("CHECK_NETWORK\n".utf8))
+    }
+    func stop() {
+        guard canWait else { return close() }
+        do { try input.fileHandleForWriting.write(contentsOf: Data("STOP\n".utf8)) }
+        catch { close() }
+    }
+    func close() { try? input.fileHandleForWriting.close() }
+    deinit { close() }
 }

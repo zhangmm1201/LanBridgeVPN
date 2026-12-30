@@ -10,7 +10,7 @@
 2. 推送到 `main`。[Release 工作流](../.github/workflows/release.yml) 在 Intel Mac 上运行完整的 Intel 测试，交叉编译 Apple 芯片版，并检查两种 DMG 的挂载、签名和架构。Apple 芯片版的运行测试请在本机执行 `python3 -B build.py --platform macos --arch arm64 --test`。Windows 任务在 x64 主机上测试核心逻辑并分别打包 x64、ARM64。任一任务失败则不发布。其他分支和标签不会触发发布。
 3. 在 [Actions](https://github.com/zhangmm1201/LanBridgeVPN/actions/workflows/release.yml) 查看进度。工作流向 [Releases](https://github.com/zhangmm1201/LanBridgeVPN/releases) 上传四个安装包、公开配置模板和自动生成的 `update.json`。每个附件旁可查看 SHA-256 校验值。源码由 GitHub 根据版本标签自动提供（ZIP 和 tar.gz）。发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，只有该任务申请 `contents: write`。
 
-`config/release.json` 中的 `version` 和 `buildNumber` 是起始版本与构建号。CI 将本工作流的运行序号减一，分别加到补丁号和构建号上。第 1 次是 `0.9.3`（20），第 2 次是 `0.9.4`（21）。失败会占用序号，重跑同一次任务不会再加一。无需手改版本或推标签。`minimumMacOS` 仅在兼容范围改变时调整。
+`config/release.json` 中的 `version` 和 `buildNumber` 对应 Release 工作流的基准运行序号 `baseRun`（默认为 1）。CI 将运行序号与 `baseRun` 的差值分别加到补丁号和构建号上。第 11 次是 `0.10.0`（30），第 12 次是 `0.10.1`（31）。失败会占用序号，重跑同一次任务不会再加一。升级主版本或次要版本时，将 `baseRun` 设为下一次运行序号，同时填写目标版本和构建号。`minimumMacOS` 仅在兼容范围改变时调整。
 
 GitHub 提供的 `Source code` 保留标签提交中的起始版本。要在本机重建同一版本，解压后先在 `config/release.json` 中填入发布版本和对应构建号，再执行打包命令。例如，重建 `v0.9.5` 时填写 `"version": "0.9.5"` 和 `"buildNumber": 22`。
 
@@ -91,15 +91,17 @@ Mac 上用 `python3 -B build.py --platform windows --arch arm64` 单独打 ARM64
 | --- | --- | --- |
 | 请求字段和校验 | `config/config.go`，`src/shared/README.md` | `config` 测试、`src/shared/interop/validation.json` 和双向导入测试 |
 | 初次连接、重连、取消 | `engine/engine.go` 和 `engine/session.go` | `engine` 模拟时钟测试；Mac 的 `Profiles` 与 Windows 的 `ConnectionTests` |
-| 隧道内网关检测 | `engine/gateway.go` 和 `l2/gateway.go` | `engine` 模拟断网与重连，`l2` 验证探测帧和回包过滤 |
+| 隧道内网关检测 | `engine/gateway.go` 和 `l2/gateway.go` | `engine` 区分网关无响应与会话断开，`l2` 验证探测、ARP 刷新和回包过滤 |
 | 虚拟网卡 MAC | `engine/mac.go`、`engine/mac_darwin.go` 和 `engine/mac_windows.go` | `engine/mac_test.go` 验证同名设备的 DHCP 标识、地址复用及并发初始化 |
 | DHCP 和网关 | `engine/nic.go` | `engine/network_test.go` |
 | 允许哪些网段、DNS 走隧道 | `nic/split_plan.go` | `nic` 路由边界、冲突、回滚测试 |
 | 实际配置系统网卡和 DNS | `nic/netcfg_darwin.go`、`nic/netcfg_windows.go` 和 `nic/dns_windows.go` | Mac 模拟命令回滚、双端实机连接及断开 |
 
-初次连接不循环重试。掉线后先结束旧会话并撤销网络设置，再以 1、2、4、8 秒（上限）间隔重试。每次中断共用 75 秒的恢复窗口。用户主动停止、服务器拒绝、证书不符、配置错误或清理失败时停止重试。只有新网络设置完成，才会重新报告已连接。
+初次连接不循环重试。会话掉线后先结束旧会话并撤销网络设置，再以 1、2、4、8 秒（上限）间隔重试。连续短断线共用从首次掉线开始的 75 秒恢复窗口，连接稳定运行 75 秒后再掉线才开启新窗口。窗口到期不会中断已建立的连接。用户主动停止、服务器拒绝、证书不符、配置错误或清理失败时停止重试。只有新网络设置完成，才会重新报告已连接。
 
-客户端每 5 秒通过隧道向内网网关发送一次 ICMP 回显请求。连续两次收到对应回包后，若连续 4 轮既没有回显应答，也没有网关或跨网段返回的 TCP/UDP 单播数据，则触发重连。无网关或网关一直禁用 ping 时不启用这项判定。因该故障重连到同一网关时，需先收到有效回包或上述业务数据，才会再次报告已连接。VPN 服务器心跳、ARP 和广播不算内网恢复。
+客户端每 5 秒通过隧道向内网网关发送一次 ICMP 回显请求。连续两次收到对应回包后，若一轮既没有回显应答，也没有网关或跨网段返回的 TCP/UDP 单播数据，下一轮会刷新网关 ARP，持续无响应时每 30 秒再刷新一次。连续 4 轮无响应只提示「内网网关无响应」，保留隧道、路由、DNS 和连接计时；收到有效回包或上述业务数据后解除提示。无网关或网关一直禁用 ping 时不启用这项判定。VPN 服务器心跳、ARP 和广播不算内网恢复。会话读超时仍按服务器协商的超时时间独立处理。
+
+数据帧、DHCP 和心跳每次写入前单独设置协商的写超时。收到心跳不会推迟写超时；空闲不会触发写超时。macOS 收到网络配置变化或唤醒事件时合并 1 秒内的通知，只补回缺失的原有路由和专属 DNS 键。检查或修复失败后间隔 3 秒再试一次，不直接触发重连。断开前先停止检查，清理时跳过已由其他接口接管的路由。
 
 网络助手首次连接时随机生成一个本地管理的单播 MAC。Mac 保存在 `/private/var/db/LanBridgeVPN/adapter.mac`，Windows 保存在 LocalSystem 服务账户的 `%LOCALAPPDATA%\LanBridgeVPN\adapter.mac`。该文件只含 6 个地址字节，不随配置导出，也不要复制到其他设备的系统镜像。重连、重启和应用更新沿用同一地址。从按电脑名生成地址的旧版升级时，首次连接会换用新 MAC，DHCP 可能分配不同的内网 IP；若有静态绑定，需同步更新。
 

@@ -60,10 +60,10 @@ func splitRoutes(s Settings) ([]netip.Prefix, error) {
 }
 
 // Apply validates the complete plan before either platform changes system settings.
-func Apply(dev Device, s Settings) (Undo, error) {
+func Apply(dev Device, s Settings, changes <-chan struct{}) (Undo, error) {
 	routes, err := splitRoutes(s)
 	if err != nil {
 		return nil, err
 	}
-	return applyPlatform(dev, s, routes)
+	return applyPlatform(dev, s, routes, changes)
 }

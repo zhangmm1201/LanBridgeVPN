@@ -15,13 +15,15 @@ final class Client: ObservableObject {
                     note = ""
                 }
             }
-            if oldValue.id != profile.id || oldValue.identity != profile.identity {
-                password = ""
-            }
+            let identityChanged = oldValue.id != profile.id || oldValue.identity != profile.identity
+            if profile != oldValue { idleHelper = nil }
+            if identityChanged { password = "" }
+            if identityChanged || !profile.remembers { clearLogin() }
         }
     }
     @Published var password = "" {
         didSet {
+            if !password.isEmpty { clearLogin() }
             if editing && !password.isEmpty {
                 error = ""
                 note = ""
@@ -48,10 +50,13 @@ final class Client: ObservableObject {
     @Published var transferring = false
     private let profileStore: ProfileStore
     private let vault: Vault
+    private var recentLogin: Vault.Login?
+    private var loginGeneration = 0
     let helper: VPNHelper
     private var pendingSave: (profile: Profile, password: String)?
     private var probe: Process?
     private var tunnel: TunnelProcess?
+    private var idleHelper: TunnelProcess?
     var task: Process? { probe ?? tunnel?.process }
     var notify: ((StateText) -> Void)?
     var needsAttention: (() -> Void)?
@@ -92,12 +97,13 @@ final class Client: ObservableObject {
                 switch result {
                 case .success(let value): then(value)
                 case .failure(let err):
+                    self.clearLogin()
                     self.advancedOpen = false
                     self.note = ""
                     if promptIfMissing, case Vault.Failure.missing = err {
                         self.askPassword = true
                     }
-                    self.error = (self.stage == .online ? "已连接，配置未保存。" : "") + err.localizedDescription
+                    self.error = (self.stage.hasTunnel ? "已连接，配置未保存。" : "") + err.localizedDescription
                 }
             }
         }
@@ -108,6 +114,21 @@ final class Client: ObservableObject {
     }
 
     // MARK: - Sign-in and connection lifecycle
+    func clearLogin() {
+        recentLogin = nil
+        // Discard reads that were in flight when the session went to sleep.
+        loginGeneration &+= 1
+    }
+    func endAuthorization() {
+        clearLogin()
+        idleHelper = nil
+        tunnel?.canWait = false
+    }
+    func checkNetwork() {
+        guard stage.hasTunnel else { return }
+        tunnel?.checkNetwork()
+    }
+
     func connect() {
         guard ready, valid(forSave: false) else { return }
         if password.isEmpty && !canReuse {
@@ -157,9 +178,18 @@ final class Client: ObservableObject {
         let current = profile
         if password.isEmpty {
             guard canReuse else { return }
-            access({ try $0.get(current) }, promptIfMissing: true) { secret in
-                guard self.ready, self.profile == current else { return }
-                self.launch(target, secret)
+            let previous = recentLogin
+            let generation = loginGeneration
+            access({ try $0.login(current, reusing: previous) }, promptIfMissing: true) { login in
+                guard self.ready, self.profile == current, self.loginGeneration == generation else { return }
+                if login !== previous {
+                    self.recentLogin = login
+                    // A reconnect must not extend the original authorization window.
+                    DispatchQueue.main.asyncAfter(deadline: login.expires) { [weak self, weak login] in
+                        if let login, self?.recentLogin === login { self?.recentLogin = nil }
+                    }
+                }
+                self.launch(target, login.password)
             }
         } else {
             launch(target, password)
@@ -179,18 +209,33 @@ final class Client: ObservableObject {
     private func launch(_ target: Profile, _ secret: String) {
         // Keep first-use trust and any credential rebind provisional until CONNECTED.
         if target != profile || (target.remembers && !password.isEmpty) {
-            pendingSave = (target, target.remembers ? secret : "")
+            let writePassword = target.remembers && (!password.isEmpty || target.identity != profile.identity)
+            pendingSave = (target, writePassword ? secret : "")
         }
-        let session = TunnelProcess(helper: helper)
-        tunnel = session
         lastError = ""
-        state(.auth)
         do {
+            let packet = try target.packet(secret)
+            let previous = idleHelper
+            idleHelper = nil
+            if let previous, previous.profile == target, previous.reconnect(packet) {
+                tunnel = previous
+                password = ""
+                state(.connecting)
+                return
+            }
+            let session = TunnelProcess(helper: helper, profile: target)
+            tunnel = session
+            state(.auth)
             try session.start(
-                target.packet(secret),
-                receive: { [weak self] event in
-                    self?.received(event)
-                }, finish: { [weak self] in self?.finish() })
+                packet,
+                receive: { [weak self, weak session] event in
+                    guard let self, let session, self.tunnel === session else { return }
+                    self.received(event)
+                }, finish: { [weak self, weak session] in
+                    guard let self, let session else { return }
+                    if self.idleHelper === session { self.idleHelper = nil }
+                    if self.tunnel === session { self.finish() }
+                })
             password = ""
         } catch {
             lastError = error.localizedDescription
@@ -201,13 +246,22 @@ final class Client: ObservableObject {
         switch event {
         case .failure(let message, let cleanup):
             if stage != .closing || cleanup { lastError = message }
+        case .stopped:
+            guard stage == .closing else { return }
+            if let tunnel, tunnel.canWait, tunnel.profile == profile, lastError.isEmpty {
+                idleHelper = tunnel
+            }
+            finish()
         case _ where stage == .closing: return
         case .starting: state(.connecting)
         case .reconnecting:
             link = nil
             state(.reconnecting)
+        case .gatewayReachable(let reachable):
+            guard stage.hasTunnel else { return }
+            state(reachable ? .online : .gatewaySilent)
         case .connected(let details):
-            guard stage != .online else { return }
+            guard !stage.hasTunnel else { return }
             link = details
             started = Date()
             state(.online)
@@ -219,6 +273,7 @@ final class Client: ObservableObject {
     }
     private func finish() {
         let stopped = stage == .closing
+        if !stopped || link == nil || !lastError.isEmpty { clearLogin() }
         tunnel = nil
         link = nil
         state(.idle)
@@ -229,6 +284,7 @@ final class Client: ObservableObject {
     func stop() {
         guard busy, stage != .closing else { return }
         let checking = stage == .checking
+        if !stage.hasTunnel { tunnel?.canWait = false }
         lastError = ""
         state(.closing)
         if checking {

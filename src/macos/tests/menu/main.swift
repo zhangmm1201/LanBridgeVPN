@@ -1,9 +1,15 @@
 import AppKit
 import Combine
+import Security
 
 let domain = "local.lanbridge.menu.test." + UUID().uuidString
 let settings = UserDefaults(suiteName: domain)!
-let store = Vault(service: domain)
+var passwordReads = 0
+var store = Vault(service: domain)
+store.copyMatching = { query, result in
+    if (query as NSDictionary)[kSecReturnData] as? Bool == true { passwordReads += 1 }
+    return SecItemCopyMatching(query, result)
+}
 let app = NSApplication.shared
 let d = AppDelegate(client: Client(defaults: settings, vault: store))
 app.setActivationPolicy(.accessory)
@@ -17,6 +23,7 @@ func waitFor(_ msg: String, _ condition: () -> Bool) throws {
 }
 func checkMenu() throws {
     let c = d.client
+    try verify(d.networkStore != nil, "network change notifications not available")
     guard let window = d.window else { throw Issue(reason: "no main window after launch") }
     guard let item = d.item, let button = item.button, let menu = item.menu else {
         throw Issue(reason: "no status item")
@@ -90,7 +97,15 @@ func checkMenu() throws {
         settings.removePersistentDomain(forName: domain)
     }
     c.profiles = [a, b]
-    try store.put("A " + UUID().uuidString, for: a)
+    // A pre-upgrade item has no revision marker or saved trust decision.
+    let legacy: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: domain,
+        kSecAttrAccount as String: a.id.uuidString,
+        kSecValueData as String: try JSONSerialization.data(withJSONObject: [
+            "identity": a.identity, "password": "A " + UUID().uuidString,
+        ]),
+    ]
+    try verify(SecItemAdd(legacy as CFDictionary, nil) == errSecSuccess, "legacy Keychain entry")
     let entries = labels()
     try verify(entries.contains("办公") && entries.contains("实验室"), "missing profiles")
     let old = menu.item(withTitle: "实验室")!
@@ -106,12 +121,13 @@ func checkMenu() throws {
     d.quickConnect(old)
     try verify(!labels().contains("办公") && !c.askPassword, "export lock")
     c.transfer = nil
-    for stage in [StateText.checking, .auth, .connecting, .reconnecting, .online, .closing, .idle] {
+    for stage in [StateText.checking, .auth, .connecting, .reconnecting, .online, .gatewaySilent, .closing, .idle] {
         c.state(stage)
         try verify(
             d.item === item && item.isVisible && button.image?.isTemplate == true
                 && button.toolTip?.contains(stage.rawValue) == true, "icon: " + stage.rawValue)
         if stage == .auth || stage == .connecting || stage == .reconnecting { try verify(labels().contains("取消连接"), "cancel missing") }
+        if stage == .gatewaySilent { try verify(labels().contains("断开连接"), "gateway warning hid disconnect") }
         if stage == .closing {
             try verify(!labels().contains("取消连接") && !labels().contains("断开连接"), "stop during closing")
         }
@@ -123,11 +139,29 @@ func checkMenu() throws {
     try verify(
         c.profile.id == a.id && !window.isVisible && labels().contains("断开连接") && !labels().contains("实验室"),
         "online state")
+    guard let firstHelper = c.task else { throw Issue(reason: "no network helper") }
+    let start = c.started
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+    try waitFor("wake did not request a network check") { c.stage == .gatewaySilent }
+    try verify(c.task === firstHelper && c.started == start && passwordReads == 1, "wake restarted session")
     try click("断开连接")
     try waitFor("disconnect") { !c.busy }
     try verify(
         d.item === item && item.isVisible && !window.isVisible && labels().contains("实验室"),
         "disconnect opened window")
+    for sleep in [false, true] {
+        if sleep {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+        }
+        try click("办公")
+        try waitFor("quick reconnect") { c.stage == .online && !c.accessingVault }
+        try verify(passwordReads == (sleep ? 2 : 1), "unexpected password reads on reconnect, sleep=\(sleep)")
+        try verify((c.task === firstHelper) == !sleep, "unexpected helper reuse, sleep=\(sleep)")
+        try click("断开连接")
+        try waitFor("disconnect again") { !c.busy }
+    }
+    try waitFor("old helper did not exit after sleep") { !firstHelper.isRunning }
+    print("PASS: quick reconnect reuses the password and network helper only until sleep")
     try click("实验室")
     try waitFor("password prompt invisible") { window.isVisible && c.askPassword && c.profile.id == b.id }
     c.askPassword = false

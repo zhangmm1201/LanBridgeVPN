@@ -33,7 +33,7 @@ struct MainView: View {
                                 ? Color.green : (c.busy ? Color.orange : Color.secondary.opacity(0.64))
                         ).frame(width: 8, height: 8)
                         Text(c.stage.rawValue).fontWeight(.medium)
-                        if c.stage == .online {
+                        if c.stage.hasTunnel {
                             Text(c.started, style: .timer).monospacedDigit().frame(
                                 width: 98, alignment: .leading)
                         } else if !c.busy {
@@ -88,6 +88,7 @@ struct MainView: View {
         if c.stage == .auth { return "请在 macOS 窗口中授权系统 VPN。" }
         if c.stage == .connecting { return "正在登录并配置网络…" }
         if c.stage == .reconnecting { return "网络中断，正在尝试恢复内网连接…" }
+        if c.stage == .gatewaySilent { return "VPN 已连接，正在等待内网恢复。" }
         if c.stage == .closing { return "正在恢复原有网络设置…" }
         if !c.note.isEmpty { return c.note }
         if c.stage == .online { return "关闭窗口后，VPN 会在菜单栏继续运行。" }
@@ -109,7 +110,7 @@ struct MainView: View {
     }
     var footer: some View {
         HStack(spacing: 10) {
-            if c.transferring || c.accessingVault || (c.busy && c.stage != .online) {
+            if c.transferring || c.accessingVault || (c.busy && !c.stage.hasTunnel) {
                 ProgressView().controlSize(.small)
             }
             Text(hint).font(.system(size: 12)).foregroundStyle(c.error.isEmpty ? Color.secondary : Color.red)
@@ -124,8 +125,8 @@ struct MainView: View {
                     if c.busy { c.stop() } else { c.connect() }
                 } label: {
                     Label(
-                        c.stage == .online ? "断开连接" : c.busy ? "取消" : "连接",
-                        systemImage: c.busy && c.stage != .online ? "xmark" : "power")
+                        c.stage.hasTunnel ? "断开连接" : c.busy ? "取消" : "连接",
+                        systemImage: c.busy && !c.stage.hasTunnel ? "xmark" : "power")
                 }.buttonStyle(ActionStyle(strong: true)).disabled(c.busy ? c.stage == .closing : !c.ready)
                     .keyboardShortcut(.return, modifiers: c.busy ? [.command] : [])
             }

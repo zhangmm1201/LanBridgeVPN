@@ -2,15 +2,20 @@ import Foundation
 
 /// Text messages are private to the helper protocol; the client handles typed events.
 enum HelperEvent {
-    case starting, reconnecting
+    case starting, reconnecting, stopped
+    case gatewayReachable(Bool)
     case connected(Link)
     case failure(String, cleanup: Bool)
 
     init?(_ s: String) {
         if s == "STARTING" {
             self = .starting
+        } else if s == "STOPPED" {
+            self = .stopped
         } else if s == "RECONNECTING" {
             self = .reconnecting
+        } else if s == "GATEWAY_UNRESPONSIVE" || s == "GATEWAY_RESTORED" {
+            self = .gatewayReachable(s == "GATEWAY_RESTORED")
         } else if s.hasPrefix("CONNECTED ") {
             let data = Data(s.dropFirst("CONNECTED ".count).utf8)
             guard let link = try? JSONDecoder().decode(Link.self, from: data) else { return nil }

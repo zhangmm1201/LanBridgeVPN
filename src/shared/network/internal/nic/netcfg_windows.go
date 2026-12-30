@@ -43,7 +43,7 @@ func checkConflicts(luid uint64, dest []netip.Prefix) error {
 	}
 	return nil
 }
-func applyPlatform(dev Device, s Settings, routes []netip.Prefix) (Undo, error) {
+func applyPlatform(dev Device, s Settings, routes []netip.Prefix, _ <-chan struct{}) (Undo, error) {
 	d, ok := dev.(*winDevice)
 	if !ok {
 		return nil, errors.New("网卡类型错误")

@@ -16,9 +16,18 @@ import (
 )
 
 // Both transports use the same one-line protocol. Closing the owner stops the session.
-func systemVPN(ctx context.Context, r connectRequest, out io.Writer) error {
+func systemVPN(ctx context.Context, r connectRequest, out io.Writer, changes <-chan struct{}) error {
 	return engine.Run(ctx, r, engine.Events{
-		Reconnecting: func() error { _, err := fmt.Fprintln(out, "RECONNECTING"); return err },
+		NetworkChanged: changes,
+		Reconnecting:   func() error { _, err := fmt.Fprintln(out, "RECONNECTING"); return err },
+		GatewayReachable: func(ok bool) error {
+			status := "GATEWAY_UNRESPONSIVE"
+			if ok {
+				status = "GATEWAY_RESTORED"
+			}
+			_, err := fmt.Fprintln(out, status)
+			return err
+		},
 		Connected: func(link engine.Link) error {
 			data, err := json.Marshal(link)
 			if err != nil {
